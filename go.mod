@@ -1,4 +1,4 @@
-module github.com/honorens/tunnelvision
+module github.com/honorens/tunvi
 
 go 1.26.0
 

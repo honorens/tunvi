@@ -12,8 +12,8 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	"github.com/honorens/tunnelvision/internal/clients"
-	"github.com/honorens/tunnelvision/internal/deploy"
+	"github.com/honorens/tunvi/internal/clients"
+	"github.com/honorens/tunvi/internal/deploy"
 )
 
 type fakeBackend struct {

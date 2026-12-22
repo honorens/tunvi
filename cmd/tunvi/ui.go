@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/honorens/tunnelvision/internal/deploy"
+	"github.com/honorens/tunvi/internal/deploy"
 )
 
 // ui talks to people on out (stderr); only results go to stdout, so they can be piped.
@@ -41,7 +41,7 @@ func (u *ui) banner() {
 	fmt.Fprintf(u.out, `%[1]s
       .-"""""-.
     .' .-"""-. '.
-   /  / .-"-. \  \     %[2]stunnelvision%[1]s
+   /  / .-"-. \  \     %[2]stunvi%[1]s
    | | |  %[3]s●%[1]s  | | |    %[4]syour own VPN server%[1]s
    | | |     | | |
 %[2]s

@@ -1,7 +1,7 @@
-<p align="center"><img src="docs/images/hero.svg" alt="tunnelvision: your own VPN server in a few minutes" width="100%"></p>
+<p align="center"><img src="docs/images/hero.svg" alt="tunvi: your own VPN server in a few minutes" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/honorens/tunnelvision/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/honorens/tunvi/releases/latest"><b>Download</b></a> ·
   <a href="docs/install.md">Install guide</a> ·
   <a href="docs/clients.md">Connect your devices</a> ·
   <a href="docs/troubleshooting.md">Something is wrong</a> ·
@@ -21,7 +21,7 @@
 
 ## Install
 
-| 🖱️ [App](#with-the-app) | ⌨️ [`npx tunnelvision`](#with-npx) | 🖥️ [On the server](#on-the-server-itself) |
+| 🖱️ [App](#with-the-app) | ⌨️ [`npx tunvi`](#with-npx) | 🖥️ [On the server](#on-the-server-itself) |
 |:---:|:---:|:---:|
 | buttons, no typing of commands | one line in your terminal | one line on the server |
 
@@ -29,10 +29,10 @@
 
 | Your device | Download |
 |---|---|
-| **Windows** 10, 11 | [Tunnelvision-windows-amd64.exe](https://github.com/honorens/tunnelvision/releases/latest/download/Tunnelvision-windows-amd64.exe) |
-| **macOS** | [Tunnelvision-macos.zip](https://github.com/honorens/tunnelvision/releases/latest/download/Tunnelvision-macos.zip) |
-| **Linux** | [Tunnelvision-linux-amd64.tar.gz](https://github.com/honorens/tunnelvision/releases/latest/download/Tunnelvision-linux-amd64.tar.gz) |
-| **Android** 7 or newer | [Tunnelvision-android.apk](https://github.com/honorens/tunnelvision/releases/latest/download/Tunnelvision-android.apk) |
+| **Windows** 10, 11 | [Tunvi-windows-amd64.exe](https://github.com/honorens/tunvi/releases/latest/download/Tunvi-windows-amd64.exe) |
+| **macOS** | [Tunvi-macos.zip](https://github.com/honorens/tunvi/releases/latest/download/Tunvi-macos.zip) |
+| **Linux** | [Tunvi-linux-amd64.tar.gz](https://github.com/honorens/tunvi/releases/latest/download/Tunvi-linux-amd64.tar.gz) |
+| **Android** 7 or newer | [Tunvi-android.apk](https://github.com/honorens/tunvi/releases/latest/download/Tunvi-android.apk) |
 | **iPhone, iPad** | [build it with Xcode](docs/install.md#iphone-and-ipad) (not in the App Store) |
 
 The computer may warn about an unknown developer: [what to press](docs/install.md#first-start).
@@ -47,18 +47,18 @@ The computer may warn about an unknown developer: [what to press](docs/install.m
 Have [Node.js](https://nodejs.org)? One line on your computer is enough:
 
 ```sh
-npx tunnelvision
+npx tunvi
 ```
 
-<img src="docs/images/npx.svg" alt="Run npx tunnelvision, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
+<img src="docs/images/npx.svg" alt="Run npx tunvi, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
 
-To keep it: `npm install -g tunnelvision`. No Node.js? Download the same
+To keep it: `npm install -g tunvi`. No Node.js? Download the same
 [command line app](docs/install.md#command-line-app) as a single file.
 
 ### On the server itself
 
 ```sh
-curl -fsSL https://github.com/honorens/tunnelvision/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/honorens/tunvi/releases/latest/download/install.sh | sudo bash
 ```
 
 ## Then connect

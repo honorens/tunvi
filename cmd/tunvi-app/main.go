@@ -1,4 +1,4 @@
-// Command tunnelvision-app is the graphical installer for desktops and phones.
+// Command tunvi-app is the graphical installer for desktops and phones.
 package main
 
 import (
@@ -13,9 +13,9 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
-	"github.com/honorens/tunnelvision/internal/clients"
-	"github.com/honorens/tunnelvision/internal/deploy"
-	"github.com/honorens/tunnelvision/internal/gui"
+	"github.com/honorens/tunvi/internal/clients"
+	"github.com/honorens/tunvi/internal/deploy"
+	"github.com/honorens/tunvi/internal/gui"
 )
 
 func main() {
@@ -34,7 +34,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	installer := &deploy.Installer{KnownHosts: deploy.KnownHosts{File: filepath.Join(data, "tunnelvision", "known_hosts")}}
+	installer := &deploy.Installer{KnownHosts: deploy.KnownHosts{File: filepath.Join(data, "tunvi", "known_hosts")}}
 	if home, err := os.UserHomeDir(); err == nil && !phone {
 		installer.SSHDir = filepath.Join(home, ".ssh")
 		installer.KnownHosts.Also = []string{filepath.Join(home, ".ssh", "known_hosts")}
@@ -42,7 +42,7 @@ func run() error {
 
 	var w app.Window
 	w.Option(
-		app.Title("Tunnelvision"),
+		app.Title("Tunvi"),
 		app.Size(940, 620),
 		app.MinSize(340, 480),
 		app.StatusColor(gui.Background),

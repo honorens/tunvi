@@ -16,8 +16,8 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	"github.com/honorens/tunnelvision/internal/clients"
-	"github.com/honorens/tunnelvision/internal/deploy"
+	"github.com/honorens/tunvi/internal/clients"
+	"github.com/honorens/tunvi/internal/deploy"
 )
 
 var screenshots = flag.String("screenshots", "", "write every screen as a PNG file to this `directory`")

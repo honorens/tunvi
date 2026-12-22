@@ -1,11 +1,11 @@
 # Proxy mode: only Xray, on the Docker network of an existing reverse proxy (Caddy, nginx, ...).
-# The proxy terminates TLS and forwards the secret XHTTP path to h2c://tunnelvision:${XRAY_PORT}.
+# The proxy terminates TLS and forwards the secret XHTTP path to h2c://tunvi:${XRAY_PORT}.
 # Selected through COMPOSE_FILE in .env, written by `setup.sh --mode proxy`.
 services:
   xray:
-    image: ${XRAY_IMAGE:-ghcr.io/honorens/tunnelvision:latest}
+    image: ${XRAY_IMAGE:-ghcr.io/honorens/tunvi:latest}
     build: .
-    container_name: ${PROXY_UPSTREAM:-tunnelvision}
+    container_name: ${PROXY_UPSTREAM:-tunvi}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -18,7 +18,7 @@ services:
     networks: [proxy]
 
   guard:
-    image: ${GUARD_IMAGE:-ghcr.io/honorens/tunnelvision-guard:latest}
+    image: ${GUARD_IMAGE:-ghcr.io/honorens/tunvi-guard:latest}
     build: guard
     profiles: [guard]
     network_mode: host
@@ -30,7 +30,7 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 32m
     volumes:
-      - ./allow.txt:/etc/tunnelvision/allow.txt:ro
+      - ./allow.txt:/etc/tunvi/allow.txt:ro
 
 networks:
   proxy:

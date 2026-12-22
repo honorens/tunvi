@@ -23,15 +23,15 @@ e2e: ## Tests with real containers (needs Docker)
 	./test/install.sh
 
 cli: ## Build the command line app into dist/
-	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/tunnelvision ./cmd/tunnelvision
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/tunvi ./cmd/tunvi
 
 app: ## Run the graphical app
-	go run ./cmd/tunnelvision-app
+	go run ./cmd/tunvi-app
 
 screenshots: ## Render the app screens for the documentation
 	go test ./internal/gui -run TestScenes -count=1 -screenshots "$(CURDIR)/docs/images/screens"
 
-ios/Assets.xcassets/AppIcon.appiconset: cmd/tunnelvision-app/appicon.png
+ios/Assets.xcassets/AppIcon.appiconset: cmd/tunvi-app/appicon.png
 	mkdir -p $@
 	cp $< $@/icon.png
 	echo '{"images":[{"idiom":"universal","platform":"ios","size":"1024x1024","filename":"icon.png"}],"info":{"version":1,"author":"xcode"}}' > $@/Contents.json
@@ -43,4 +43,4 @@ package-cli package-npm package-macos package-windows package-linux package-andr
 	./scripts/package.sh $*
 
 clean: ## Remove build results
-	rm -rf dist ios/Tunnelvision.xcodeproj ios/Info.plist ios/Assets.xcassets
+	rm -rf dist ios/Tunvi.xcodeproj ios/Info.plist ios/Assets.xcassets

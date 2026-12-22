@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/honorens/tunnelvision"
+	"github.com/honorens/tunvi"
 )
 
 // server is an SSH server that answers commands from a script instead of running them.
@@ -259,7 +259,7 @@ func TestCancel(t *testing.T) {
 
 // install.sh copies a fixed list of files; the bundle has to contain exactly those.
 func TestBundleMatchesInstaller(t *testing.T) {
-	script, err := tunnelvision.Server.ReadFile("install.sh")
+	script, err := tunvi.Server.ReadFile("install.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

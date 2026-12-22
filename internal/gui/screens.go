@@ -14,7 +14,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 
-	"github.com/honorens/tunnelvision/internal/deploy"
+	"github.com/honorens/tunvi/internal/deploy"
 )
 
 func (a *App) rows(gtx layout.Context) []layout.Widget {

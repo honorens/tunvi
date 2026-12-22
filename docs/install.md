@@ -4,7 +4,7 @@
             Which way is for me?
 
   I have a computer or a phone  ───▶  The app
-  I have Node.js                ───▶  npx tunnelvision
+  I have Node.js                ───▶  npx tunvi
   I like the terminal           ───▶  Command line app
   I am already on the server    ───▶  One command
 ```
@@ -35,11 +35,11 @@ The downloads are not signed with a paid developer certificate, so the system as
 |---|---|
 | Windows | **More info** → **Run anyway** |
 | macOS | Open it once, then **System Settings → Privacy & Security → Open Anyway** |
-| Linux | Unpack, then run `./tunnelvision-app` |
+| Linux | Unpack, then run `./tunvi-app` |
 | Android | Allow your browser to install unknown apps |
 
 To be sure that a file is genuine, compare it with `SHA256SUMS` of the
-[release](https://github.com/honorens/tunnelvision/releases/latest).
+[release](https://github.com/honorens/tunvi/releases/latest).
 
 ### iPhone and iPad
 
@@ -47,44 +47,44 @@ Apple allows installation only through the App Store or with your own Apple acco
 Xcode, [Go](https://go.dev/dl/) and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
-git clone https://github.com/honorens/tunnelvision && cd tunnelvision
+git clone https://github.com/honorens/tunvi && cd tunvi
 make ios DEVELOPMENT_TEAM=<your team ID>
-open ios/Tunnelvision.xcodeproj      # select your iPhone and press ▶
+open ios/Tunvi.xcodeproj      # select your iPhone and press ▶
 ```
 
 You do not need this to *use* the VPN on an iPhone: set the server up from any other device and scan the code.
 
 ## npx and npm
 
-<img src="images/npx.svg" alt="Run npx tunnelvision, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
+<img src="images/npx.svg" alt="Run npx tunvi, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
 
 ```sh
-npx tunnelvision                  # run once, nothing stays installed
-npm install -g tunnelvision       # or install it, then run: tunnelvision
+npx tunvi                 # run once, nothing stays installed
+npm install -g tunvi      # or install it, then run: tunvi
 ```
 
 Needs [Node.js](https://nodejs.org) 18 or newer on Windows, macOS or Linux. The package contains the
 [command line app](#command-line-app): it downloads nothing else and runs no install scripts.
-Update with `npm install -g tunnelvision@latest`.
+Update with `npm install -g tunvi@latest`.
 
 ## Command line app
 
-Without Node.js, download `tunnelvision-cli-<system>-<processor>` from the
-[latest release](https://github.com/honorens/tunnelvision/releases/latest). On macOS and Linux:
+Without Node.js, download `tunvi-cli-<system>-<processor>` from the
+[latest release](https://github.com/honorens/tunvi/releases/latest). On macOS and Linux:
 
 ```sh
-chmod +x tunnelvision-cli-*
-./tunnelvision-cli-macos-arm64
+chmod +x tunvi-cli-*
+./tunvi-cli-macos-arm64
 ```
 
 | Command | What it does |
 |---|---|
-| `tunnelvision` | asks everything it needs |
-| `tunnelvision install root@203.0.113.7` | sets up or updates the server |
-| `tunnelvision link root@203.0.113.7` | shows the link and QR code again |
-| `tunnelvision uninstall root@203.0.113.7` | removes everything except Docker |
+| `tunvi` | asks everything it needs |
+| `tunvi install root@203.0.113.7` | sets up or updates the server |
+| `tunvi link root@203.0.113.7` | shows the link and QR code again |
+| `tunvi uninstall root@203.0.113.7` | removes everything except Docker |
 
-`tunnelvision -h` lists the options. In scripts, pass the password in `TUNNELVISION_PASSWORD` and the
+`tunvi -h` lists the options. In scripts, pass the password in `TUNVI_PASSWORD` and the
 server identity with `-fingerprint`; only the link is written to standard output.
 
 ## One command
@@ -92,16 +92,16 @@ server identity with `-fingerprint`; only the link is written to standard output
 On the server:
 
 ```sh
-curl -fsSL https://github.com/honorens/tunnelvision/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/honorens/tunvi/releases/latest/download/install.sh | sudo bash
 ```
 
 With your own domain, or later on:
 
 ```sh
-sudo bash /opt/tunnelvision/install.sh --link            # show the link again
-sudo bash /opt/tunnelvision/install.sh --new-link        # new keys, old links stop working
-sudo bash /opt/tunnelvision/install.sh --uninstall       # remove everything except Docker
-curl -fsSL https://github.com/honorens/tunnelvision/releases/latest/download/install.sh | sudo bash -s -- vpn.example.com
+sudo bash /opt/tunvi/install.sh --link            # show the link again
+sudo bash /opt/tunvi/install.sh --new-link        # new keys, old links stop working
+sudo bash /opt/tunvi/install.sh --uninstall       # remove everything except Docker
+curl -fsSL https://github.com/honorens/tunvi/releases/latest/download/install.sh | sudo bash -s -- vpn.example.com
 ```
 
 ## Your own domain

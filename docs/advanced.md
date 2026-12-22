@@ -4,8 +4,8 @@
 
 | Image | Contents | Size |
 |---|---|---|
-| `ghcr.io/honorens/tunnelvision` | official Xray release binary (SHA-256 verified) + `geoip.dat` on `scratch`; ~20 MiB RAM | ~49 MB |
-| `ghcr.io/honorens/tunnelvision-guard` | Alpine + nftables + `guard.sh` + bundled scanner list | ~18 MB |
+| `ghcr.io/honorens/tunvi` | official Xray release binary (SHA-256 verified) + `geoip.dat` on `scratch`; ~20 MiB RAM | ~49 MB |
+| `ghcr.io/honorens/tunvi-guard` | Alpine + nftables + `guard.sh` + bundled scanner list | ~18 MB |
 
 Both are published for `linux/amd64` and `linux/arm64`.
 
@@ -49,7 +49,7 @@ destinations blackholed (`.ru`, `.su`, `.xn--p1ai`, `geoip:ru`).
  ──────────────────────                        ──────────────────────────────────────
  app / CLI ── SSH ── install.sh + files ─────▶ check   system, free ports 80 and 443
      ▲                                         docker  get.docker.com, if missing
-     │                                         config  setup.sh ─▶ /opt/tunnelvision
+     │                                         config  setup.sh ─▶ /opt/tunvi
      │                                         start   ufw/firewalld rules, compose up
      └──────────── progress, link ──────────── verify  valid certificate, 404 page
 ```
@@ -69,14 +69,14 @@ destinations blackholed (`.ru`, `.su`, `.xn--p1ai`, `geoip:ru`).
 | `GUARD=0` | no guard container |
 | `XRAY_IMAGE=…`, `GUARD_IMAGE=…` | use other images |
 
-Variables go after `sudo`: `sudo BLOCK_RU=0 bash /opt/tunnelvision/install.sh --new-link`.
+Variables go after `sudo`: `sudo BLOCK_RU=0 bash /opt/tunvi/install.sh --new-link`.
 
 ## By hand
 
 `setup.sh` only generates files; you need Docker with the Compose plugin and a domain with an A record.
 
 ```sh
-git clone https://github.com/honorens/tunnelvision && cd tunnelvision
+git clone https://github.com/honorens/tunvi && cd tunvi
 ./setup.sh vpn.example.com                  # or: ./setup.sh --mode reality vpn.example.com
 docker compose up -d
 ```
@@ -88,15 +88,15 @@ all keys, run `docker compose up -d --force-recreate`.
 ## Behind an existing web server
 
 ```text
-             :443 ┌──────────────┐  secret path   ┌──────────────┐
- client ─────────▶│  your Caddy  │───────────────▶│ tunnelvision │──▶ internet
- visitors ───────▶│              │──▶ your sites  └──────────────┘
+             :443 ┌──────────────┐  secret path   ┌───────┐
+ client ─────────▶│  your Caddy  │───────────────▶│ tunvi │──▶ internet
+ visitors ───────▶│              │──▶ your sites  └───────┘
                   └──────────────┘        Docker network "web"
 ```
 
 ```sh
 PROXY_NETWORK=web ./setup.sh --mode proxy vpn.example.com
-docker compose up -d                      # starts the container "tunnelvision" on network "web"
+docker compose up -d                      # starts the container "tunvi" on network "web"
 ```
 
 Paste `client/caddy.txt` into the site block of `vpn.example.com` and reload Caddy. No ports are
@@ -112,7 +112,7 @@ is off in this mode unless you set `GUARD=1`.
 The guard drops packets from known scanner networks, **only on ports 80 and 443**, so it can
 never lock you out of SSH. It filters in `prerouting` before Docker's DNAT, so it covers every
 service on those ports, including ones published by other containers. It owns a single nftables
-table (`inet tunnelvision_guard`) that is removed when the container stops.
+table (`inet tunvi_guard`) that is removed when the container stops.
 
 - The list is `guard/scanners.txt` in this repository. `guard/update.py` rebuilds it from the
   upstream sources listed in its header; the `blocklist` workflow runs it daily and opens a pull
@@ -122,4 +122,4 @@ table (`inet tunnelvision_guard`) that is removed when the container stops.
   is ignored and the current rules stay in place.
 - `allow.txt` lists addresses that are never blocked; the setup adds your SSH client address.
   Run `docker compose restart guard` after editing it.
-- `docker compose exec guard nft list table inet tunnelvision_guard` shows the rules and drop counters.
+- `docker compose exec guard nft list table inet tunvi_guard` shows the rules and drop counters.

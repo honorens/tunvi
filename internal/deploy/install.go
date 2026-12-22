@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/honorens/tunnelvision"
+	"github.com/honorens/tunvi"
 )
 
 // Step is one visible part of the work.
@@ -53,7 +53,7 @@ func (s Step) Title() string {
 	case StepVerify:
 		return "Getting a security certificate"
 	case StepRemove:
-		return "Removing tunnelvision"
+		return "Removing tunvi"
 	}
 	return string(s)
 }
@@ -111,7 +111,7 @@ func (in *Installer) Link(ctx context.Context, i *Inspection, report func(Progre
 	return in.run(ctx, i, []string{"--link"}, nil, report)
 }
 
-// Uninstall removes tunnelvision and its keys from the server.
+// Uninstall removes tunvi and its keys from the server.
 func (in *Installer) Uninstall(ctx context.Context, i *Inspection, report func(Progress)) error {
 	_, err := in.run(ctx, i, []string{"--uninstall"}, nil, report)
 	return err
@@ -344,11 +344,11 @@ func (in *Installer) probe(ctx context.Context, address, domain string) *Problem
 func WriteBundle(w io.Writer) error {
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
-	err := fs.WalkDir(tunnelvision.Server, ".", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(tunvi.Server, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		data, err := fs.ReadFile(tunnelvision.Server, path)
+		data, err := fs.ReadFile(tunvi.Server, path)
 		if err != nil {
 			return err
 		}

@@ -21,7 +21,7 @@ MAX_PREFIX = {4: 16, 6: 32}  # reject anything broader than /16 (IPv4) or /32 (I
 
 
 def get(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "tunnelvision-blocklist"})
+    request = urllib.request.Request(url, headers={"User-Agent": "tunvi-blocklist"})
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.read().decode()
 

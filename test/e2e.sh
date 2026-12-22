@@ -7,8 +7,8 @@
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
-export XRAY_IMAGE=${XRAY_IMAGE:-tunnelvision:e2e}
-export GUARD_IMAGE=${GUARD_IMAGE:-tunnelvision-guard:e2e}
+export XRAY_IMAGE=${XRAY_IMAGE:-tunvi:e2e}
+export GUARD_IMAGE=${GUARD_IMAGE:-tunvi-guard:e2e}
 if [[ -z "${SKIP_BUILD:-}" ]]; then
   docker build -q -t "$XRAY_IMAGE" "$ROOT" >/dev/null
   docker build -q -t "$GUARD_IMAGE" "$ROOT/guard" >/dev/null
@@ -25,8 +25,8 @@ expect_not() { if [[ "$2" != "$3" ]]; then pass "$1 (${2:0:60})"; else fail "$1:
 run_mode() {
   MODE=$1
   local T P DC NET
-  T=$(mktemp -d "/tmp/tunnelvision-e2e-$MODE.XXXXXX")
-  P="tunnelvision-e2e-$MODE"
+  T=$(mktemp -d "/tmp/tunvi-e2e-$MODE.XXXXXX")
+  P="tunvi-e2e-$MODE"
   DC=(docker compose -p "$P" -f "$T/compose.yaml")
   NET="${P}_net"
   if [[ -z "${KEEP:-}" ]]; then
@@ -79,7 +79,7 @@ PY
   local CLIENT_IP=10.250.73.200 entry=xray xray_net="networks: { net: { aliases: [vpn.test] } }" caddy_net="network_mode: service:xray"
   if [[ "$MODE" == proxy ]]; then
     entry=caddy
-    xray_net="networks: { net: { aliases: [tunnelvision] } }"
+    xray_net="networks: { net: { aliases: [tunvi] } }"
     caddy_net="networks: { net: { aliases: [vpn.test] } }"
   fi
   cat > "$T/compose.yaml" <<EOF
@@ -107,7 +107,7 @@ services:
     cap_drop: [ALL]
     cap_add: [NET_ADMIN]
     environment: { GUARD_LIST: /test/list.txt, GUARD_LIST_URL: "", GUARD_MIN_ENTRIES: "1" }
-    volumes: ["$T:/test:ro", "$T/allow.txt:/etc/tunnelvision/allow.txt:ro"]
+    volumes: ["$T:/test:ro", "$T/allow.txt:/etc/tunvi/allow.txt:ro"]
   client:
     image: $XRAY_IMAGE
     user: "0"
@@ -144,7 +144,7 @@ EOF
   echo "$client_ip/32" > "$T/list.txt"; chmod 644 "$T/list.txt"
   "${DC[@]}" --profile guard up -d guard >/dev/null 2>&1; sleep 2
   local nft=(docker run --rm --network "container:$P-$entry-1" --cap-add NET_ADMIN --entrypoint nft "$GUARD_IMAGE")
-  expect "guard loaded its table" "$("${nft[@]}" list tables | grep -c tunnelvision_guard || true)" 1
+  expect "guard loaded its table" "$("${nft[@]}" list tables | grep -c tunvi_guard || true)" 1
   "${DC[@]}" restart client >/dev/null 2>&1; sleep 2
   expect_not "guard blocks listed network" "$(via https://example.com/)" 200
   echo "$client_ip" > "$T/allow.txt"
@@ -152,7 +152,7 @@ EOF
   "${DC[@]}" restart client >/dev/null 2>&1; sleep 2
   expect "guard allowlist wins" "$(via https://example.com/)" 200
   "${DC[@]}" --profile guard stop guard >/dev/null 2>&1
-  expect "guard removes its table on stop" "$("${nft[@]}" list tables | grep -c tunnelvision_guard || true)" 0
+  expect "guard removes its table on stop" "$("${nft[@]}" list tables | grep -c tunvi_guard || true)" 0
 
   docker stats --no-stream --format "info [$MODE] xray memory: {{.MemUsage}}" "$P-xray-1"
   if [[ $FAILED != 0 ]]; then "${DC[@]}" --profile guard logs --no-color | tail -40; fi

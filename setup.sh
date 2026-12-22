@@ -8,7 +8,7 @@
 #   ./setup.sh --force ...                       regenerate all keys (old links stop working)
 #
 # Environment: OUTBOUND_IP=<second IPv4> BLOCK_RU=0 GUARD=0|1 XRAY_IMAGE=... GUARD_IMAGE=...
-#              proxy mode: PROXY_NETWORK=web PROXY_UPSTREAM=tunnelvision XRAY_PORT=<port>
+#              proxy mode: PROXY_NETWORK=web PROXY_UPSTREAM=tunvi XRAY_PORT=<port>
 #
 # Output: xray/config.json (server), .env (compose), allow.txt (guard), and in client/:
 #         link.txt (vless:// URI for apps), client.json (Xray CLI config), caddy.txt (proxy mode).
@@ -35,7 +35,7 @@ DOMAIN=$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
 OUTBOUND_IP=${OUTBOUND_IP:-}
 BLOCK_RU=${BLOCK_RU:-1}
 PROXY_NETWORK=${PROXY_NETWORK:-web}
-PROXY_UPSTREAM=${PROXY_UPSTREAM:-tunnelvision}
+PROXY_UPSTREAM=${PROXY_UPSTREAM:-tunvi}
 # The guard filters every service on ports 80/443 of the host, so a shared proxy host opts in explicitly.
 if [[ "$MODE" == proxy ]]; then GUARD=${GUARD:-0}; else GUARD=${GUARD:-1}; fi
 if [[ -e xray/config.json && $FORCE == 0 ]]; then
@@ -164,7 +164,7 @@ chmod 644 allow.txt
 xray run -test -c /etc/xray/config.json >/dev/null
 
 # --- client files -------------------------------------------------------------------------
-NAME="tunnelvision-$DOMAIN"
+NAME="tunvi-$DOMAIN"
 LINK="vless://$UUID@$DOMAIN:443?encryption=$(enc "$ENCRYPTION")&flow=xtls-rprx-vision&type=xhttp"
 LINK+="&path=$(enc "$XHTTP_PATH")&mode=$XHTTP_MODE&security=$SECURITY&sni=$DOMAIN&fp=firefox"
 if [[ "$MODE" == reality ]]; then
@@ -215,8 +215,8 @@ if [[ "$MODE" == proxy ]]; then
   cat > client/caddy.txt <<EOF
 # Add to the site block of $DOMAIN in your Caddyfile, then reload Caddy.
 # Only the secret path reaches Xray; everything else keeps going to the existing handlers.
-@tunnelvision path ${XHTTP_PATH}*
-handle @tunnelvision {
+@tunvi path ${XHTTP_PATH}*
+handle @tunvi {
 	reverse_proxy h2c://$PROXY_UPSTREAM:$PORT {
 		flush_interval -1
 		header_up -X-Forwarded-For

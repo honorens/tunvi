@@ -6,8 +6,9 @@
       │ embedded by embed.go
  internal/deploy     SSH, host keys, DNS check, progress    shared engine
       ▲        ▲
- cmd/tunnelvision   internal/gui ◀─ cmd/tunnelvision-app ◀─ ios/
- command line       native window, drawn with Gio            Xcode host
+ cmd/tunvi   internal/gui ◀── cmd/tunvi-app ◀── ios/
+ command     native window, drawn with Gio      Xcode host
+ line
 ```
 
 The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, no Electron.
@@ -35,12 +36,12 @@ Linux needs the packages in `.github/linux-packages.txt`; Android needs `ANDROID
 ## Release
 
 1. Set the version in `VERSION` and commit it to `main`.
-2. `git tag v$(cat VERSION) && git push origin main --tags`
+2. `git tag v$(cat VERSION) && git push origin main v$(cat VERSION)`
 
 - `apps.yml` tests and builds every app, on `main` and in pull requests.
 - `release.yml` does the same for a tag, then publishes the GitHub release and the npm package. npm
   accepts it as a [trusted publisher](https://docs.npmjs.com/trusted-publishers): package settings →
-  *Trusted publisher* → GitHub Actions, `honorens` / `tunnelvision` / `release.yml`. No token is stored.
+  *Trusted publisher* → GitHub Actions, `honorens` / `tunvi` / `release.yml`. No token is stored.
 - `image.yml` resolves the latest Xray release, runs the end-to-end test and pushes both images on
   `main`, on `v*` tags and weekly. Tags: `latest`, `xray-<version>`, `<semver>`, `sha-<commit>`.
 - `blocklist.yml` refreshes `guard/scanners.txt` daily through a pull request.

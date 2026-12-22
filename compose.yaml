@@ -3,7 +3,7 @@
 # Variables (MODE, XRAY_USER, COMPOSE_PROFILES, ...) come from .env written by setup.sh.
 services:
   xray:
-    image: ${XRAY_IMAGE:-ghcr.io/honorens/tunnelvision:latest}
+    image: ${XRAY_IMAGE:-ghcr.io/honorens/tunvi:latest}
     build: .
     network_mode: host
     restart: unless-stopped
@@ -37,7 +37,7 @@ services:
     depends_on: [xray]
 
   guard:
-    image: ${GUARD_IMAGE:-ghcr.io/honorens/tunnelvision-guard:latest}
+    image: ${GUARD_IMAGE:-ghcr.io/honorens/tunvi-guard:latest}
     build: guard
     profiles: [guard]
     network_mode: host
@@ -49,7 +49,7 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 32m
     volumes:
-      - ./allow.txt:/etc/tunnelvision/allow.txt:ro
+      - ./allow.txt:/etc/tunvi/allow.txt:ro
 
 volumes:
   caddy_data:

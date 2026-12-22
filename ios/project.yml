@@ -1,5 +1,5 @@
 # Xcode project for iPhone and iPad; generate it with "make ios".
-name: Tunnelvision
+name: Tunvi
 options:
   bundleIdPrefix: io.github.honorens
   deploymentTarget:
@@ -12,7 +12,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: NO # the Go compiler needs its caches
 targets:
-  Tunnelvision:
+  Tunvi:
     type: application
     platform: iOS
     sources:
@@ -21,11 +21,11 @@ targets:
         optional: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunnelvision
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunvi
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTED_PLATFORMS: iphoneos
-        OTHER_LDFLAGS: [$(inherited), $(DERIVED_FILE_DIR)/libtunnelvision.a, -lresolv]
+        OTHER_LDFLAGS: [$(inherited), $(DERIVED_FILE_DIR)/libtunvi.a, -lresolv]
         CLANG_ENABLE_OBJC_ARC: YES
         CLANG_ENABLE_MODULES: YES
     dependencies:
@@ -37,11 +37,11 @@ targets:
       - name: Build the Go app
         script: ./build-go.sh
         basedOnDependencyAnalysis: false
-        outputFiles: [$(DERIVED_FILE_DIR)/libtunnelvision.a]
+        outputFiles: [$(DERIVED_FILE_DIR)/libtunvi.a]
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Tunnelvision
+        CFBundleDisplayName: Tunvi
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -58,21 +58,21 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Main
                 UISceneDelegateClassName: SceneDelegate
-  TunnelvisionUITests:
+  TunviUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunnelvision.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunvi.uitests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "6.0"
     dependencies:
-      - target: Tunnelvision
+      - target: Tunvi
 schemes:
-  Tunnelvision:
+  Tunvi:
     build:
       targets:
-        Tunnelvision: all
+        Tunvi: all
     test:
-      targets: [TunnelvisionUITests]
+      targets: [TunviUITests]

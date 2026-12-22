@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Turns a fresh Linux server into a working tunnelvision server.
+# Turns a fresh Linux server into a working tunvi server.
 #
-#   curl -fsSL https://github.com/honorens/tunnelvision/releases/latest/download/install.sh | sudo bash
+#   curl -fsSL https://github.com/honorens/tunvi/releases/latest/download/install.sh | sudo bash
 #   sudo ./install.sh vpn.example.com                   the same, with your own domain
 #   sudo ./install.sh --mode reality vpn.example.com    Reality instead of TLS
 #   sudo ./install.sh --new-link                        replace all keys (old links stop working)
 #   sudo ./install.sh --link                            show the link again
-#   sudo ./install.sh --uninstall                       remove tunnelvision (Docker stays)
+#   sudo ./install.sh --uninstall                       remove tunvi (Docker stays)
 #
 # Without a domain it uses <server-ip>.sslip.io, which works out of the box.
 # Running it again updates the server and keeps the link.
 #
 # Environment: BLOCK_RU, GUARD, OUTBOUND_IP, XRAY_IMAGE, GUARD_IMAGE (see setup.sh)
 #              DEFAULT_DOMAIN=<domain for a new setup when none is given>
-#              TUNNELVISION_DIR=/opt/tunnelvision  TUNNELVISION_RELEASE=<base URL of the release files>
+#              TUNVI_DIR=/opt/tunvi  TUNVI_RELEASE=<base URL of the release files>
 set -Eeuo pipefail
 umask 022
 
-DIR=${TUNNELVISION_DIR:-/opt/tunnelvision}
-RELEASE=${TUNNELVISION_RELEASE:-https://github.com/honorens/tunnelvision/releases/latest/download}
+DIR=${TUNVI_DIR:-/opt/tunvi}
+RELEASE=${TUNVI_RELEASE:-https://github.com/honorens/tunvi/releases/latest/download}
 FILES=(VERSION install.sh setup.sh compose.yaml compose.proxy.yaml Dockerfile caddy guard)
 VERIFY_SECONDS=${VERIFY_SECONDS:-120}
 ACTION=install MODE='' DOMAIN='' NEW_LINK=0 EVENTS=0 TMP=''
@@ -31,8 +31,8 @@ Usage: install.sh [--mode tls|reality] [--new-link] [domain]
   --mode MODE   tls (default) or reality
   --new-link    replace all keys; old links stop working
   --link        show the link of the installed server
-  --uninstall   remove tunnelvision, its keys and certificates (Docker stays)
-  --events      machine-readable progress, used by the tunnelvision apps
+  --uninstall   remove tunvi, its keys and certificates (Docker stays)
+  --events      machine-readable progress, used by the tunvi apps
 
 Without a domain, <server-ip>.sslip.io is used.
 USAGE
@@ -103,7 +103,7 @@ public_ipv4() {
 # --- steps --------------------------------------------------------------------------------
 check_system() {
   step check 'Checking the server'
-  [[ $(uname -s) == Linux ]] || die unsupported_os 'tunnelvision needs a Linux server.'
+  [[ $(uname -s) == Linux ]] || die unsupported_os 'tunvi needs a Linux server.'
   case "$(uname -m)" in
     x86_64|aarch64|arm64) ;;
     *) die unsupported_arch "Unsupported processor: $(uname -m). A 64-bit x86 or ARM server is needed." ;;
@@ -146,8 +146,8 @@ copy_files() {
   if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then src=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); fi
   if [[ -z "$src" || ! -f "$src/setup.sh" ]]; then
     src="$TMP/release"; mkdir -p "$src"
-    download "$RELEASE/tunnelvision-server.tar.gz" "$TMP/server.tar.gz" ||
-      die download 'Could not download tunnelvision.'
+    download "$RELEASE/tunvi-server.tar.gz" "$TMP/server.tar.gz" ||
+      die download 'Could not download tunvi.'
     tar -xzf "$TMP/server.tar.gz" -C "$src"
   fi
   mkdir -p "$DIR"
@@ -212,7 +212,7 @@ show_link() {
     qrencode -t ANSIUTF8 -m 1 "$link"
   fi
   printf '%sAnyone with this link can use your server: share it only privately.\n' "$DIM"
-  printf 'Apps: https://github.com/honorens/tunnelvision/blob/main/docs/clients.md%s\n' "$OFF"
+  printf 'Apps: https://github.com/honorens/tunvi/blob/main/docs/clients.md%s\n' "$OFF"
 }
 
 choose_domain() {
@@ -259,15 +259,15 @@ main() {
   TMP=$(mktemp -d)
 
   # Two installers at once would corrupt the setup; the second one waits.
-  if command -v flock >/dev/null; then exec 9>/var/lock/tunnelvision.lock; flock 9; fi
+  if command -v flock >/dev/null; then exec 9>/var/lock/tunvi.lock; flock 9; fi
 
   case "$ACTION" in
     link)
-      installed || die not_installed 'tunnelvision is not installed on this server.'
+      installed || die not_installed 'tunvi is not installed on this server.'
       show_link ;;
     uninstall)
-      [[ -d "$DIR" ]] || die not_installed 'tunnelvision is not installed on this server.'
-      step remove 'Removing tunnelvision'
+      [[ -d "$DIR" ]] || die not_installed 'tunvi is not installed on this server.'
+      step remove 'Removing tunvi'
       if [[ -s "$DIR/.env" ]]; then quiet compose down -v --remove-orphans || die docker 'The containers could not be removed.'; fi
       rm -rf "$DIR"
       if [[ $EVENTS == 0 ]]; then printf '%s✓ Removed.%s\n' "$GREEN" "$OFF"; fi ;;

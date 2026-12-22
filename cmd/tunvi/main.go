@@ -1,4 +1,4 @@
-// Command tunnelvision sets up a VPN server over SSH from a terminal.
+// Command tunvi sets up a VPN server over SSH from a terminal.
 package main
 
 import (
@@ -18,19 +18,19 @@ import (
 	"github.com/skip2/go-qrcode"
 	"golang.org/x/term"
 
-	"github.com/honorens/tunnelvision"
-	"github.com/honorens/tunnelvision/internal/clients"
-	"github.com/honorens/tunnelvision/internal/deploy"
+	"github.com/honorens/tunvi"
+	"github.com/honorens/tunvi/internal/clients"
+	"github.com/honorens/tunvi/internal/deploy"
 )
 
-const usage = `tunnelvision — your own VPN server in a few minutes
+const usage = `tunvi — your own VPN server in a few minutes
 
-  tunnelvision                              guided setup: just answer the questions
-  tunnelvision install [flags] <server>     set up or update a server
-  tunnelvision link <server>                show the link and QR code again
-  tunnelvision uninstall <server>           remove tunnelvision from the server
-  tunnelvision bundle <file.tar.gz>         write the server files (used for releases)
-  tunnelvision version
+  tunvi                              guided setup: just answer the questions
+  tunvi install [flags] <server>     set up or update a server
+  tunvi link <server>                show the link and QR code again
+  tunvi uninstall <server>           remove tunvi from the server
+  tunvi bundle <file.tar.gz>         write the server files (used for releases)
+  tunvi version
 
 <server> is an address such as 203.0.113.7, admin@203.0.113.7 or root@vpn.example.com:2222.
 
@@ -66,12 +66,12 @@ func run(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.W
 		command, args = args[0], args[1:]
 	}
 
-	flags := flag.NewFlagSet("tunnelvision", flag.ContinueOnError)
+	flags := flag.NewFlagSet("tunvi", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 		flags.PrintDefaults()
-		fmt.Fprint(stderr, "\nFor scripts, set the password in TUNNELVISION_PASSWORD.\n")
+		fmt.Fprint(stderr, "\nFor scripts, set the password in TUNVI_PASSWORD.\n")
 	}
 	flags.StringVar(&c.request.Domain, "domain", "", "your own `name`, for example vpn.example.com (default: a free automatic one)")
 	flags.StringVar((*string)(&c.request.Mode), "mode", "", "`tls or reality` (default: tls)")
@@ -105,7 +105,7 @@ func run(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.W
 		}
 		return writeBundle(flags.Arg(0))
 	case "version":
-		fmt.Fprintln(stdout, tunnelvision.Version())
+		fmt.Fprintln(stdout, tunvi.Version())
 		return nil
 	case "help":
 		flags.Usage()
@@ -120,12 +120,12 @@ func (c *cli) serverCommand(ctx context.Context, command string) error {
 	if err != nil {
 		return err
 	}
-	c.installer = &deploy.Installer{KnownHosts: deploy.KnownHosts{File: filepath.Join(config, "tunnelvision", "known_hosts")}}
+	c.installer = &deploy.Installer{KnownHosts: deploy.KnownHosts{File: filepath.Join(config, "tunvi", "known_hosts")}}
 	if home, err := os.UserHomeDir(); err == nil {
 		c.installer.SSHDir = filepath.Join(home, ".ssh")
 		c.installer.KnownHosts.Also = []string{filepath.Join(home, ".ssh", "known_hosts")}
 	}
-	c.request.Password = os.Getenv("TUNNELVISION_PASSWORD")
+	c.request.Password = os.Getenv("TUNVI_PASSWORD")
 	if c.keyFile != "" {
 		if c.request.Key, err = os.ReadFile(c.keyFile); err != nil {
 			return &deploy.Problem{Code: "key_file", Title: "Cannot read the SSH key.", Fix: "Check the file name after -key.", Err: err}
@@ -172,7 +172,7 @@ func (c *cli) execute(ctx context.Context, command string, i *deploy.Inspection)
 			return err
 		}
 		progress.finish()
-		fmt.Fprintln(c.out, "tunnelvision was removed from the server.")
+		fmt.Fprintln(c.out, "tunvi was removed from the server.")
 		return nil
 	case "link":
 		res, err := c.installer.Link(ctx, i, progress.report)
@@ -193,7 +193,7 @@ func (c *cli) execute(ctx context.Context, command string, i *deploy.Inspection)
 
 func (c *cli) askServer(command string) error {
 	if !c.interactive {
-		return &deploy.Problem{Code: "usage", Title: "No server given.", Fix: "Example: tunnelvision " + command + " root@203.0.113.7"}
+		return &deploy.Problem{Code: "usage", Title: "No server given.", Fix: "Example: tunvi " + command + " root@203.0.113.7"}
 	}
 	fmt.Fprintln(c.out, "You need a server with Ubuntu or Debian. Its address and password are in the")
 	fmt.Fprintln(c.out, "e-mail or control panel of your hosting provider.")
@@ -259,7 +259,7 @@ func (c *cli) confirm(i *deploy.Inspection, command string) error {
 		}
 	}
 	if command == "uninstall" && c.interactive {
-		return c.agree("Remove tunnelvision and its keys? All links stop working.")
+		return c.agree("Remove tunvi and its keys? All links stop working.")
 	}
 	return nil
 }

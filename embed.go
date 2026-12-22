@@ -1,6 +1,6 @@
-// Package tunnelvision carries the files that are installed on a server, so the
+// Package tunvi carries the files that are installed on a server, so the
 // apps always deploy exactly the version they were built from.
-package tunnelvision
+package tunvi
 
 import (
 	"embed"

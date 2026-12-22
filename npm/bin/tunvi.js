@@ -9,18 +9,18 @@ const processors = { arm64: "arm64", x64: "amd64" };
 const system = systems[process.platform];
 const processor = processors[process.arch];
 if (!system || !processor) {
-  console.error(`tunnelvision does not run on ${process.platform}/${process.arch}.`);
+  console.error(`tunvi does not run on ${process.platform}/${process.arch}.`);
   process.exit(1);
 }
 
-const file = `tunnelvision-cli-${system}-${processor}${system === "windows" ? ".exe" : ""}`;
+const file = `tunvi-cli-${system}-${processor}${system === "windows" ? ".exe" : ""}`;
 const child = spawn(fileURLToPath(new URL(file, import.meta.url)), process.argv.slice(2), { stdio: "inherit" });
 
 // Ctrl+C reaches the program directly; stay alive until it has finished cleanly.
 process.on("SIGINT", () => {});
 process.on("SIGTERM", () => child.kill("SIGTERM"));
 child.on("error", (error) => {
-  console.error(`tunnelvision could not start: ${error.message}`);
+  console.error(`tunvi could not start: ${error.message}`);
   process.exit(1);
 });
 child.on("exit", (code) => process.exit(code ?? 1));

@@ -4,10 +4,10 @@
 # Works for services on the host network and for ports published by Docker.
 set -eu
 
-TABLE=tunnelvision_guard
-LIST=${GUARD_LIST:-/etc/tunnelvision/scanners.txt}
-ALLOW=${GUARD_ALLOW_FILE:-/etc/tunnelvision/allow.txt}
-URL=${GUARD_LIST_URL-https://raw.githubusercontent.com/honorens/tunnelvision/main/guard/scanners.txt}
+TABLE=tunvi_guard
+LIST=${GUARD_LIST:-/etc/tunvi/scanners.txt}
+ALLOW=${GUARD_ALLOW_FILE:-/etc/tunvi/allow.txt}
+URL=${GUARD_LIST_URL-https://raw.githubusercontent.com/honorens/tunvi/main/guard/scanners.txt}
 PORTS=${GUARD_PORTS:-80,443}
 MIN=${GUARD_MIN_ENTRIES:-50}
 INTERVAL=${GUARD_INTERVAL:-86400}

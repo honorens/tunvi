@@ -6,10 +6,10 @@
 | **iPhone, iPad** | [Happ](https://apps.apple.com/app/happ-proxy-utility/id6504287215) | *Scan QR code* or paste the link |
 | **Windows, macOS, Linux** | [v2rayN](https://github.com/2dust/v2rayN/releases/latest) | *Servers → Import Share Links from clipboard* |
 
-<img src="images/npx.svg" alt="Run npx tunnelvision, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
+<img src="images/npx.svg" alt="Run npx tunvi, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
 
 ```text
-  Tunnelvision                 VPN app on your phone
+  Tunvi                        VPN app on your phone
  ┌─────────────┐              ┌─────────────┐
  │  ▄▄▄ ▄ ▄▄▄  │   scan  ───▶ │  + import   │ ──▶  Connect ──▶  ifconfig.me shows
  │  █▄█ ▀ █▄█  │              │             │                   the address of your server
@@ -21,7 +21,7 @@
 > Lost a phone? Create a new link (**Replace the existing setup** in the app, or `-new-link`); every
 > device then needs the new one.
 
-**Need the link again?** Set the same server up once more, or run `tunnelvision link root@<server>`.
+**Need the link again?** Set the same server up once more, or run `tunvi link root@<server>`.
 
 ## Which apps work
 
@@ -54,7 +54,7 @@ connect, it most likely lacks VLESS Encryption; try another app.
 
 ## Command line: Xray with client.json
 
-The server keeps a ready configuration in `/opt/tunnelvision/client/client.json`.
+The server keeps a ready configuration in `/opt/tunvi/client/client.json`.
 
 1. Get `xray` 25.9.10 or newer from [Xray-core releases](https://github.com/XTLS/Xray-core/releases)
    (the zip includes `geoip.dat`, which `client.json` uses) or `brew install xray`.

@@ -114,5 +114,5 @@ jobs:
       - run: make ios
       - name: Build without signing
         run: >-
-          xcodebuild build -quiet -project ios/Tunnelvision.xcodeproj -scheme Tunnelvision
+          xcodebuild build -quiet -project ios/Tunvi.xcodeproj -scheme Tunvi
           -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO

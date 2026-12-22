@@ -9,4 +9,4 @@ export GOOS=ios GOARCH=arm64 CGO_ENABLED=1
 export CGO_CFLAGS="$FLAGS" CGO_LDFLAGS="$FLAGS"
 unset SDKROOT # the Go toolchain itself is built for macOS
 mkdir -p "$DERIVED_FILE_DIR"
-go build -C .. -trimpath -ldflags="-s -w" -buildmode=c-archive -o "$DERIVED_FILE_DIR/libtunnelvision.a" ./cmd/tunnelvision-app
+go build -C .. -trimpath -ldflags="-s -w" -buildmode=c-archive -o "$DERIVED_FILE_DIR/libtunvi.a" ./cmd/tunvi-app

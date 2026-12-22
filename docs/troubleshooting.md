@@ -30,9 +30,9 @@
 
 | System | File |
 |---|---|
-| Windows | `%AppData%\tunnelvision\known_hosts` |
-| macOS | `~/Library/Application Support/tunnelvision/known_hosts` |
-| Linux | `~/.config/tunnelvision/known_hosts` |
+| Windows | `%AppData%\tunvi\known_hosts` |
+| macOS | `~/Library/Application Support/tunvi/known_hosts` |
+| Linux | `~/.config/tunvi/known_hosts` |
 | Android | clear the data of the app |
 
 On computers `~/.ssh/known_hosts` is respected too.
@@ -40,9 +40,9 @@ On computers `~/.ssh/known_hosts` is respected too.
 ## Still stuck
 
 Press **Show technical details → Copy the details** and
-[open an issue](https://github.com/honorens/tunnelvision/issues/new). Check the text first and remove
+[open an issue](https://github.com/honorens/tunvi/issues/new). Check the text first and remove
 addresses that you want to keep private. Logs on the server:
 
 ```sh
-cd /opt/tunnelvision && sudo docker compose logs --tail 50
+cd /opt/tunvi && sudo docker compose logs --tail 50
 ```

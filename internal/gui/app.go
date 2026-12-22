@@ -20,8 +20,8 @@ import (
 	"gioui.org/widget/material"
 	"github.com/skip2/go-qrcode"
 
-	"github.com/honorens/tunnelvision/internal/clients"
-	"github.com/honorens/tunnelvision/internal/deploy"
+	"github.com/honorens/tunvi/internal/clients"
+	"github.com/honorens/tunvi/internal/deploy"
 )
 
 // Backend does the work; *deploy.Installer in the real app.

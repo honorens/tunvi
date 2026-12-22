@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="t">
-  <title id="t">Tunnelvision: your own VPN server in a few minutes</title>
+  <title id="t">Tunvi: your own VPN server in a few minutes</title>
   <style>
     .seg { animation: drive 3.2s linear infinite }
     .dash { animation: road 1.6s linear infinite }
@@ -36,7 +36,7 @@
       <use href="#arch" transform="scale(.16)" fill="#baf7dd"/>
     </g>
     <path d="M0 0H640L520 420H0Z" fill="#14181b"/>
-    <text x="64" y="170" font-size="68" font-weight="800" fill="#f4f1e8">tunnelvision</text>
+    <text x="60" y="166" font-size="112" font-weight="800" fill="#f4f1e8">tunvi</text>
     <text x="66" y="222" font-size="28" fill="#a9b2b8">Your own VPN server in a few minutes.</text>
     <text x="66" y="258" font-size="28" fill="#a9b2b8">No terminal needed.</text>
     <rect x="64" y="298" width="330" height="58" rx="10" fill="#ffb02e"/>

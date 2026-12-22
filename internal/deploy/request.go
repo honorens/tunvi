@@ -1,4 +1,4 @@
-// Package deploy installs tunnelvision on a server over SSH.
+// Package deploy installs tunvi on a server over SSH.
 //
 // The usual sequence is Normalize, Inspect (who is this server?), then Install.
 package deploy
