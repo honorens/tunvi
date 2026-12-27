@@ -22,6 +22,11 @@ func automaticDomain(ip netip.Addr) string {
 // checkDomain picks the domain and reports why it would not work, or nil.
 func checkDomain(ctx context.Context, res Resolver, r Request, server netip.Addr) (string, *Problem) {
 	domain := r.Domain
+	if r.UsesOpenSSH() {
+		// The SSH endpoint may be reached through a bastion or proxy. Let the
+		// installer choose the default and validate the public domain.
+		return domain, nil
+	}
 	if domain == "" {
 		if _, err := netip.ParseAddr(r.host); err != nil && r.host != "localhost" {
 			return r.host, nil // the name we have just connected to

@@ -220,6 +220,48 @@ func TestInstallProblems(t *testing.T) {
 	}
 }
 
+func TestCheck(t *testing.T) {
+	var commands []string
+	s := startServer(t, linux("0", "@tv step check\n@tv plan proxy on vpn.example.com\n", 0, &commands))
+	in := newInstaller(t)
+	i, err := in.Inspect(t.Context(), Request{Server: s.address, Password: secret, Domain: "vpn.example.com", Mode: ModeProxy, AllowRU: true, NewLink: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := in.Check(t.Context(), i, func(Progress) {})
+	if err != nil || plan != "proxy on vpn.example.com" {
+		t.Fatalf("plan %q: %v", plan, err)
+	}
+	last := commands[len(commands)-1]
+	for _, want := range []string{"--events", "--check", "--mode", "proxy", "vpn.example.com", "BLOCK_RU="} {
+		if !strings.Contains(last, want) {
+			t.Errorf("%q is missing in %s", want, last)
+		}
+	}
+	if strings.Contains(last, "--new-link") {
+		t.Errorf("check should not replace a link: %s", last)
+	}
+}
+
+func TestPlanEvent(t *testing.T) {
+	for _, tc := range []struct{ output, want string }{
+		{output: "@tv step check\n@tv plan TLS on vpn.example.com\n", want: "TLS on vpn.example.com"},
+		{output: "@tv link vless://secret"},
+		{output: "@tv plan vless://secret\n@tv plan duplicate"},
+		{output: "@tv plan unsafe \x1b[0m"},
+		{output: "@tv plan first\n@tv plan second"},
+	} {
+		res, err := readEvents(strings.NewReader(tc.output), strings.NewReader("@tv link vless://stderr-only\n"), func() error { return nil }, false, func(p Progress) {
+			if strings.Contains(p.Log, "vless://") {
+				t.Error("VPN link leaked to progress")
+			}
+		})
+		if err != nil || res.plan != tc.want {
+			t.Errorf("output %q: got plan %q, err %v; want %q", tc.output, res.plan, err, tc.want)
+		}
+	}
+}
+
 func TestChangedHostKeyIsRefused(t *testing.T) {
 	var commands []string
 	s := startServer(t, linux("0", "", 0, &commands))

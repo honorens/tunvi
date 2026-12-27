@@ -31,13 +31,21 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$MODE" =~ ^(tls|reality|proxy)$ ]] || die "mode must be tls, reality or proxy, got: $MODE"
 DOMAIN=$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
-[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || usage 1
+[[ ${#DOMAIN} -le 253 && "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])$ ]] || usage 1
 OUTBOUND_IP=${OUTBOUND_IP:-}
 BLOCK_RU=${BLOCK_RU:-1}
 PROXY_NETWORK=${PROXY_NETWORK:-web}
 PROXY_UPSTREAM=${PROXY_UPSTREAM:-tunvi}
-# The guard filters every service on ports 80/443 of the host, so a shared proxy host opts in explicitly.
-if [[ "$MODE" == proxy ]]; then GUARD=${GUARD:-0}; else GUARD=${GUARD:-1}; fi
+if [[ "$MODE" == proxy ]]; then
+  [[ ${GUARD:-0} == 0 && -z "$OUTBOUND_IP" ]] || die 'proxy mode does not allow a host firewall guard or OUTBOUND_IP'
+  [[ "$PROXY_NETWORK" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && "$PROXY_UPSTREAM" =~ ^[a-z0-9][a-z0-9.-]*$ ]] ||
+    die 'invalid Docker network or proxy upstream'
+  GUARD=0
+else
+  GUARD=${GUARD:-1}
+fi
+[[ "$BLOCK_RU" =~ ^[01]$ && "$GUARD" =~ ^[01]$ ]] || die 'BLOCK_RU and GUARD must be 0 or 1'
+[[ -z "$OUTBOUND_IP" || "$OUTBOUND_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die 'invalid OUTBOUND_IP'
 if [[ -e xray/config.json && $FORCE == 0 ]]; then
   die 'xray/config.json already exists; use --force to regenerate (old links stop working)'
 fi
@@ -46,12 +54,17 @@ hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 enc() { local s=$1 o='' c i; for ((i = 0; i < ${#s}; i++)); do c=${s:i:1}
   case "$c" in [a-zA-Z0-9.~_-]) o+=$c ;; *) o+=$(printf '%%%02X' "'$c") ;; esac; done; printf '%s' "$o"; }
 
-[[ "$MODE" != proxy ]] || export COMPOSE_FILE=compose.proxy.yaml
+FILE=compose.yaml SERVICE=xray
+if [[ "$MODE" == proxy ]]; then FILE=compose.proxy.yaml SERVICE=tunvi; fi
+compose() { docker compose --env-file /dev/null -f "$FILE" "$@"; }
 mkdir -p xray client && chmod 755 xray   # xray/ must be readable by the container user
-IMAGE=$(docker compose config --images xray)
+IMAGE=$(compose config --images "$SERVICE")
 # Prefer a local image, then the published one, then build from the Dockerfile.
-docker image inspect "$IMAGE" >/dev/null 2>&1 || docker compose pull -q xray 2>/dev/null || docker compose build -q xray
-xray() { docker run --rm -i -v "$PWD/xray:/etc/xray:ro" "$IMAGE" "$@"; }
+docker image inspect "$IMAGE" >/dev/null 2>&1 || compose pull -q "$SERVICE" 2>/dev/null || compose build -q "$SERVICE"
+xray() {
+  docker run --rm -i --network none --read-only --user "${XRAY_USER:-65532:65532}" --cap-drop ALL --security-opt no-new-privileges \
+    -v "$PWD/xray:/etc/xray:ro" "$IMAGE" "$@"
+}
 
 UUID=$(xray uuid | tr -d '\r\n')
 KEYS=$(xray vlessenc)
@@ -91,7 +104,7 @@ case "$MODE" in
       "tlsSettings": { "serverName": "'"$DOMAIN"'", "fingerprint": "firefox", "alpn": ["h2", "http/1.1"] },'
     ;;
 esac
-[[ "$PORT" =~ ^[0-9]+$ ]] || die "invalid XRAY_PORT: $PORT"
+[[ "$PORT" =~ ^[1-9][0-9]{0,4}$ && "$PORT" -le 65535 ]] || die "invalid XRAY_PORT: $PORT"
 
 SEND_THROUGH=''
 [[ -z "$OUTBOUND_IP" ]] || SEND_THROUGH="\"sendThrough\": \"$OUTBOUND_IP\","
@@ -133,7 +146,12 @@ cat > xray/config.json <<EOF
   }
 }
 EOF
-chmod 644 xray/config.json   # the container user must be able to read it
+if [[ $EUID == 0 && -n ${TUNVI_ID:-} ]]; then
+  chown "$XRAY_USER" xray/config.json
+  chmod 600 xray/config.json
+else
+  chmod 644 xray/config.json   # unprivileged manual setup; keep the parent directory private
+fi
 
 {
   echo "DOMAIN=$DOMAIN"
@@ -141,6 +159,7 @@ chmod 644 xray/config.json   # the container user must be able to read it
   echo "XHTTP_PATH=$XHTTP_PATH"
   echo "XRAY_PORT=$PORT"
   echo "XRAY_USER=$XRAY_USER"
+  [[ -z "${TUNVI_ID:-}" ]] || echo "TUNVI_ID=$TUNVI_ID"
   [[ "$GUARD" != 1 ]] || echo "COMPOSE_PROFILES=guard"
   if [[ "$MODE" == proxy ]]; then
     echo "COMPOSE_FILE=compose.proxy.yaml"
@@ -223,6 +242,11 @@ handle @tunvi {
 	}
 }
 EOF
+  {
+    printf '%s {\n' "$DOMAIN"
+    sed '/^#/d; s/^/\t/' client/caddy.txt
+    printf '\thandle {\n\t\trespond 404\n\t}\n\theader -Server\n}\n'
+  } > client/site.caddy
 fi
 chmod 700 client; chmod 600 client/*
 
@@ -233,4 +257,4 @@ fi
 echo "Start: docker compose up -d --force-recreate"
 echo
 echo "$LINK"
-if command -v qrencode >/dev/null; then qrencode -t ANSIUTF8 -m 1 "$LINK"; fi
+if [[ -t 1 ]] && command -v qrencode >/dev/null; then printf %s "$LINK" | qrencode -t ANSIUTF8 -m 1; fi

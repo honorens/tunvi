@@ -18,12 +18,18 @@ To keep it installed: `npm install -g tunvi`
 | Command | What it does |
 |---|---|
 | `tunvi` | asks everything it needs |
+| `tunvi check -domain vpn.example.com my-vps` | checks the server and prints a plan, not a key |
+| `tunvi install -domain vpn.example.com my-vps` | installs through an existing `ssh my-vps` alias |
 | `tunvi install root@203.0.113.7` | sets up or updates the server |
 | `tunvi link root@203.0.113.7` | shows the link and QR code again |
 | `tunvi uninstall root@203.0.113.7` | removes everything except Docker |
 
 Works on Windows, macOS and Linux (x64 and ARM64) with Node.js 18 or newer. The package contains the
 native programs: nothing else is downloaded to your computer and no install scripts run.
+
+Single-label aliases use OpenSSH, a verified host key and your existing SSH config/agent.
+On an occupied server, [prepare Docker Caddy once](https://github.com/honorens/tunvi/blob/main/docs/advanced.md#managed-docker-caddy).
+The automatic installer then adds only a dedicated site and one container, without taking over ports.
 
 There is also an app with windows and buttons for computers and phones:
 [github.com/honorens/tunvi](https://github.com/honorens/tunvi)

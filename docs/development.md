@@ -16,8 +16,8 @@ The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, n
 | Command | What it does |
 |---|---|
 | `make lint` | gofmt, go vet, staticcheck, shellcheck, actionlint |
-| `make test` | unit tests; every screen is rendered |
-| `make e2e` | Docker tests: all server modes, then a full installation over SSH on an empty Ubuntu |
+| `make test` | Go race tests, every screen rendered, and Python 3.9+ site ownership and rollback tests |
+| `make e2e` | Docker tests: all server modes, standalone and shared installations over SSH |
 | `make app` | run the graphical app |
 | `make screenshots` | render the images in `docs/images/screens` |
 | `make package-<target>` | release files in `dist/`: `cli`, `npm` (after `cli`), `macos`, `windows`, `linux`, `android` |
@@ -30,7 +30,8 @@ Linux needs the packages in `.github/linux-packages.txt`; Android needs `ANDROID
 - `test/e2e.sh [tls|reality|proxy]` starts the generated configuration with an internal CA and an Xray
   client built from the link. It checks the tunnel, the 404 decoy, blocked destinations and the guard.
 - `test/install.sh` turns a systemd container into a "server" and drives the CLI against it: Docker
-  installation, update, new link, a sudo user, removal, and the one-line command.
+  installation, update, rotation, sudo, removal and the one-line command. Then it exercises a
+  pre-existing Caddy, conflicts, site ownership and shared updates without restarting Caddy.
 - `test/npm.sh` installs the packed npm package globally and with `npx`.
 
 ## Release

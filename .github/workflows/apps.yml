@@ -32,7 +32,7 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
 
   install:
-    name: install on an empty server
+    name: standalone and shared server installs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

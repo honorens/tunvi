@@ -1,8 +1,17 @@
 # Host networking: Caddy sees real client IPs, Xray can use sendThrough with a
 # second public IPv4, and the guard manages nftables in the host namespace.
 # Variables (MODE, XRAY_USER, COMPOSE_PROFILES, ...) come from .env written by setup.sh.
+name: tunvi
+x-managed: &managed
+  labels:
+    io.github.honorens.tunvi.install: ${TUNVI_ID:-manual}
+  logging:
+    driver: local
+    options: { max-size: "5m", max-file: "2" }
+
 services:
   xray:
+    <<: *managed
     image: ${XRAY_IMAGE:-ghcr.io/honorens/tunvi:latest}
     build: .
     network_mode: host
@@ -21,6 +30,7 @@ services:
       - ./xray/config.json:/etc/xray/config.json:ro
 
   caddy:
+    <<: *managed
     image: caddy:2.11.9-alpine
     network_mode: host
     restart: unless-stopped
@@ -37,6 +47,7 @@ services:
     depends_on: [xray]
 
   guard:
+    <<: *managed
     image: ${GUARD_IMAGE:-ghcr.io/honorens/tunvi-guard:latest}
     build: guard
     profiles: [guard]
@@ -53,4 +64,8 @@ services:
 
 volumes:
   caddy_data:
+    labels:
+      io.github.honorens.tunvi.install: ${TUNVI_ID:-manual}
   caddy_config:
+    labels:
+      io.github.honorens.tunvi.install: ${TUNVI_ID:-manual}

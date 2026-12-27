@@ -9,8 +9,9 @@
   I am already on the server    ───▶  One command
 ```
 
-All of them do the same: they install Docker, create your keys, start the tunnel, get a certificate and
-show you the link.
+All of them use the same installer. It reuses Docker or installs it on a new server, creates keys,
+starts the tunnel, checks HTTPS and shows you the link. Already serving websites?
+[Prepare a shared proxy](advanced.md#behind-an-existing-web-server) first.
 
 ## The app
 
@@ -80,12 +81,31 @@ chmod +x tunvi-cli-*
 | Command | What it does |
 |---|---|
 | `tunvi` | asks everything it needs |
+| `tunvi check -domain vpn.example.com my-vps` | previews the mode, Docker and ingress changes |
 | `tunvi install root@203.0.113.7` | sets up or updates the server |
 | `tunvi link root@203.0.113.7` | shows the link and QR code again |
 | `tunvi uninstall root@203.0.113.7` | removes everything except Docker |
 
-`tunvi -h` lists the options. In scripts, pass the password in `TUNVI_PASSWORD` and the
-server identity with `-fingerprint`; only the link is written to standard output.
+`tunvi -h` lists the options. Put flags before the server address. With an IP or DNS hostname,
+scripts can pass a password in `TUNVI_PASSWORD` and the server identity with `-fingerprint`.
+`check` prints one plan line. `install` and `link` print **a secret** on stdout. Keep it out of
+terminal transcripts, CI logs and agent reports.
+
+### OpenSSH aliases
+
+If `ssh my-vps` works, use `my-vps` or `ssh my-vps` at the wizard's server prompt, or:
+
+```sh
+npx tunvi check -domain vpn.example.com my-vps
+npx tunvi install -domain vpn.example.com my-vps
+```
+
+The CLI uses system OpenSSH for single-label aliases other than `localhost`. First verify the
+server's host key with your provider and connect normally with SSH. Use an SSH agent or configured
+key, and root or passwordless sudo. Alias connections are non-interactive and do not accept
+`TUNVI_PASSWORD`, `-key` or `-fingerprint`; OpenSSH enforces its known hosts file. An alias is
+never used as a public domain. IPs, fully qualified hostnames and the graphical app use the built-in
+SSH client instead.
 
 ## One command
 
@@ -115,7 +135,9 @@ At the company where you bought the domain, add one record:
  └──────┴──────┴───────────────┘
 ```
 
-Do not add an `AAAA` record. At Cloudflare, switch the orange cloud off.
+Use a direct A record. Do not add an `AAAA` record pointing elsewhere. At Cloudflare, select
+**DNS only** for the VPN hostname. This is independent of your other sites' proxy settings.
+See [mixed direct and proxied domains](advanced.md#mixed-direct-and-proxied-domains).
 
 ## Update
 

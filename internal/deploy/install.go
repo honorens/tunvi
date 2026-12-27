@@ -12,9 +12,11 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 
@@ -47,11 +49,11 @@ func (s Step) Title() string {
 	case StepDocker:
 		return "Preparing Docker"
 	case StepConfig:
-		return "Creating your keys"
+		return "Preparing the configuration"
 	case StepStart:
 		return "Starting the tunnel"
 	case StepVerify:
-		return "Getting a security certificate"
+		return "Verifying HTTPS"
 	case StepRemove:
 		return "Removing tunvi"
 	}
@@ -69,17 +71,49 @@ type Result struct {
 	Link    string // vless:// link for the VPN app; a secret
 	Domain  string
 	Warning *Problem // installed, but not reachable yet
+	plan    string
 }
 
 // Install sets the server up, or updates it if it already is.
-// It must only be called when the user has accepted i.Fingerprint or i.Known is set.
+// Unless prepared for OpenSSH, the caller must accept i.Fingerprint or i.Known must be set.
 func (in *Installer) Install(ctx context.Context, i *Inspection, report func(Progress)) (*Result, error) {
+	args, env := installOptions(i, nil, i.Request.NewLink)
+	res, err := in.run(ctx, i, args, env, report)
+	if err != nil {
+		return nil, err
+	}
+	if res.Link == "" {
+		return nil, errors.New("the server did not return a link")
+	}
+	if res.Warning == nil {
+		address := i.Address
+		if i.Request.UsesOpenSSH() {
+			address = res.Domain // the public endpoint is not necessarily reachable via the SSH address
+		}
+		res.Warning = in.probe(ctx, address, res.Domain)
+	}
+	return res, nil
+}
+
+// Check asks the installer for a non-mutating preflight plan.
+func (in *Installer) Check(ctx context.Context, i *Inspection, report func(Progress)) (string, error) {
+	args, env := installOptions(i, []string{"--check"}, false)
+	res, err := in.run(ctx, i, args, env, report)
+	if err != nil {
+		return "", err
+	}
+	if res.plan == "" {
+		return "", errors.New("the server did not return a safe preflight plan")
+	}
+	return res.plan, nil
+}
+
+func installOptions(i *Inspection, args []string, newLink bool) ([]string, map[string]string) {
 	r := i.Request
-	var args []string
 	if r.Mode != ModeDefault {
 		args = append(args, "--mode", string(r.Mode))
 	}
-	if r.NewLink {
+	if newLink {
 		args = append(args, "--new-link")
 	}
 	// A domain that was only derived must not conflict with the one of an existing setup.
@@ -93,17 +127,7 @@ func (in *Installer) Install(ctx context.Context, i *Inspection, report func(Pro
 	} else {
 		args = append(args, domain)
 	}
-	res, err := in.run(ctx, i, args, env, report)
-	if err != nil {
-		return nil, err
-	}
-	if res.Link == "" {
-		return nil, errors.New("the server did not return a link")
-	}
-	if res.Warning == nil {
-		res.Warning = in.probe(ctx, i.Address, res.Domain)
-	}
-	return res, nil
+	return args, env
 }
 
 // Link fetches the link of an installed server.
@@ -122,6 +146,9 @@ func (in *Installer) run(ctx context.Context, i *Inspection, args []string, env 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	report(Progress{Step: StepConnect})
+	if i.Request.UsesOpenSSH() {
+		return runOpenSSH(ctx, i.Request, args, env, report)
+	}
 	client, err := in.connect(ctx, i)
 	if err != nil {
 		return nil, err
@@ -137,8 +164,10 @@ func (in *Installer) run(ctx context.Context, i *Inspection, args []string, env 
 	return res, err
 }
 
+const linuxFacts = "uname -s; id -u; for c in bash tar gzip; do command -v $c; done | wc -l"
+
 func deploy(client *ssh.Client, r Request, args []string, env map[string]string, report func(Progress)) (*Result, error) {
-	who, err := output(client, "uname -s; id -u; for c in bash tar gzip; do command -v $c; done | wc -l", nil)
+	who, err := output(client, linuxFacts, nil)
 	facts := strings.Fields(who)
 	if err != nil || len(facts) != 3 || facts[0] != "Linux" {
 		return nil, remoteProblem("unsupported_os", "This is not a Linux server.")
@@ -174,17 +203,28 @@ func deploy(client *ssh.Client, r Request, args []string, env map[string]string,
 	}
 	dir = strings.TrimSpace(dir)
 
-	command := sudo + "env"
+	command := sudo + installerCommand(quote(dir+"/install.sh"), args, env)
+	command += "; code=$?; rm -rf " + quote(dir) + "; exit $code"
+	return execute(client, command, stdin, report)
+}
+
+// script is an already quoted shell expression naming the uploaded installer.
+func installerCommand(script string, args []string, env map[string]string) string {
+	command := "env"
+	var entries []string
 	for name, value := range env {
-		command += " " + name + "=" + quote(value)
+		entries = append(entries, name+"="+quote(value))
+	}
+	slices.Sort(entries)
+	for _, e := range entries {
+		command += " " + e
 	}
 	// sudo drops SSH_CONNECTION, which setup.sh needs so that the guard never blocks this user.
-	command += ` SSH_CONNECTION="$SSH_CONNECTION" bash ` + quote(dir+"/install.sh") + " --events"
+	command += ` SSH_CONNECTION="$SSH_CONNECTION" bash ` + script + " --events"
 	for _, a := range args {
 		command += " " + quote(a)
 	}
-	command += "; code=$?; rm -rf " + quote(dir) + "; exit $code"
-	return execute(client, command, stdin, report)
+	return command
 }
 
 // execute runs install.sh and follows its "@tv" events.
@@ -206,7 +246,10 @@ func execute(client *ssh.Client, command, stdin string, report func(Progress)) (
 	if err := session.Start(posix(command)); err != nil {
 		return nil, err
 	}
+	return readEvents(stdout, stderr, session.Wait, stdin != "", report)
+}
 
+func readEvents(stdout, stderr io.Reader, wait func() error, sudoPassword bool, report func(Progress)) (*Result, error) {
 	type line struct {
 		text  string
 		event bool
@@ -230,8 +273,14 @@ func execute(client *ssh.Client, command, stdin string, report func(Progress)) (
 
 	res := &Result{}
 	var failure *Problem
-	started, last := false, ""
+	started, planSeen, last := false, false, ""
 	for l := range lines {
+		name, rest, _ := strings.Cut(l.text, " ")
+		// VPN links must not reach progress output or diagnostic errors, even
+		// if a shell or helper prints one on the wrong stream.
+		if (!l.event || (name != "link" && name != "plan")) && strings.Contains(l.text, "vless://") {
+			continue
+		}
 		if !l.event {
 			if text := strings.TrimSpace(l.text); text != "" {
 				last = text
@@ -240,7 +289,6 @@ func execute(client *ssh.Client, command, stdin string, report func(Progress)) (
 			continue
 		}
 		started = true
-		name, rest, _ := strings.Cut(l.text, " ")
 		switch name {
 		case "step":
 			report(Progress{Step: Step(rest)})
@@ -248,6 +296,13 @@ func execute(client *ssh.Client, command, stdin string, report func(Progress)) (
 			res.Domain = rest
 		case "link":
 			res.Link = rest
+		case "plan":
+			if !planSeen && safePlan(rest) {
+				res.plan = rest
+			} else {
+				res.plan = ""
+			}
+			planSeen = true
 		case "warn":
 			code, message, _ := strings.Cut(rest, " ")
 			res.Warning = remoteProblem(code, message)
@@ -256,26 +311,47 @@ func execute(client *ssh.Client, command, stdin string, report func(Progress)) (
 			failure = remoteProblem(code, message)
 		}
 	}
-	err = session.Wait()
+	err := wait()
 	if failure != nil {
 		if last != "" {
 			failure.Err = errors.New(last)
 		}
 		return nil, failure
 	}
-	if err != nil && !started && stdin != "" {
+	if err != nil && !started && sudoPassword {
 		return nil, &Problem{
 			Code: CodeSudoPassword, Title: "The server refused administrator rights.",
 			Fix: "Check the password, or log in as root.", Err: errors.Join(err, errors.New(last)),
 		}
 	}
 	if err != nil {
+		if !started {
+			if code, ok := errors.AsType[interface {
+				error
+				ExitCode() int
+			}](err); ok && code.ExitCode() == 255 {
+				p := &Problem{
+					Code: "openssh", Title: "OpenSSH could not complete the connection.",
+					Fix: "Check the alias, the SSH agent, and the verified host key in your OpenSSH known hosts file.",
+					Err: err,
+				}
+				if last != "" {
+					p.Err = errors.Join(err, errors.New(last))
+				}
+				return nil, p
+			}
+		}
 		return nil, &Problem{
 			Code: "interrupted", Title: "The setup was interrupted.",
 			Fix: "Try again: it continues safely where it stopped.", Err: err,
 		}
 	}
 	return res, nil
+}
+
+func safePlan(s string) bool {
+	return strings.TrimSpace(s) != "" && !strings.Contains(s, "vless://") &&
+		strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
 // scanLines is bufio.ScanLines that also splits at the carriage returns of progress bars.

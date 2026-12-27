@@ -18,7 +18,10 @@
 | The server did not let us in | Check user name and password. Some providers use `ubuntu` or `debian` instead of `root` (**More options**). |
 | … needs a password for administrator rights | Enter the password of that user, or log in as `root`. |
 | … does not exist yet / points to … | Fix the [DNS record](install.md#your-own-domain) and wait a few minutes. |
-| Port 443 is already used by … | Another website runs there. Use a fresh server, or [proxy mode](advanced.md#behind-an-existing-web-server). |
+| Port … is already in use | Do not stop other services. Choose [proxy mode](advanced.md#behind-an-existing-web-server). |
+| The shared proxy is not ready … | Run `tunvi check -domain vpn.example.com my-vps`. Check the Caddy directory bind, network, live vs disk configuration, existing wildcard sites, and exact managed file contents. |
+| … is not a complete managed tunvi installation | The directory is not safe to adopt or delete. Inspect it and back it up; do not manufacture an ownership marker. |
+| OpenSSH could not complete the connection | Try `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes my-vps true`. Check the alias, verified host key, SSH agent and sudo policy. |
 | No certificate for … yet | Open ports **80** and **443** in the firewall of the hosting provider. The certificate then arrives by itself. |
 | Your server works, but it cannot be reached | The same: open ports **80** and **443**. |
 | This server is already set up for … | Turn on **Replace the existing setup**. Old links stop working. |
@@ -44,5 +47,5 @@ Press **Show technical details → Copy the details** and
 addresses that you want to keep private. Logs on the server:
 
 ```sh
-cd /opt/tunvi && sudo docker compose logs --tail 50
+sudo sh -c 'cd /opt/tunvi && docker compose logs --tail 50'
 ```

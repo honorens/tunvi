@@ -25,6 +25,7 @@ func TestNormalize(t *testing.T) {
 		{name: "punycode", server: "203.0.113.7", domain: "vpn.xn--e1afmkfd.xn--p1ai", wantTarget: "root@203.0.113.7", wantDomain: "vpn.xn--e1afmkfd.xn--p1ai"},
 		{name: "empty", want: "server"},
 		{name: "incomplete address", server: "203.0.113", want: "server"},
+		{name: "alias requires opt-in", server: "vps", want: "server"},
 		{name: "bad port", server: "example.com:99999", want: "server"},
 		{name: "option injection", server: "-oProxyCommand@example.com", want: "user"},
 		{name: "bad domain", server: "203.0.113.7", domain: "my vpn", want: "domain"},
@@ -44,6 +45,38 @@ func TestNormalize(t *testing.T) {
 			}
 			if r.Target() != tt.wantTarget || r.Domain != tt.wantDomain {
 				t.Errorf("got %q and domain %q", r.Target(), r.Domain)
+			}
+		})
+	}
+}
+
+func TestNormalizeOpenSSHAlias(t *testing.T) {
+	for _, tc := range []struct {
+		server, target, user    string
+		alias, portSet, invalid bool
+	}{
+		{server: "vps", target: "vps", alias: true},
+		{server: "ssh VPS", target: "VPS", alias: true},
+		{server: "ssh://ubuntu@vps:2222/", target: "ubuntu@vps:2222", user: "ubuntu", alias: true, portSet: true},
+		{server: "vps:22", target: "vps", alias: true, portSet: true},
+		{server: "LOCALHOST", target: "root@localhost", user: "root"},
+		{server: "vpn.example.com", target: "root@vpn.example.com", user: "root"},
+		{server: "203.0.113.1", target: "root@203.0.113.1", user: "root"},
+		{server: "-v", invalid: true},
+		{server: "ssh vps -p 2222", invalid: true},
+		{server: "vps;id", invalid: true},
+		{server: "a@b@vps", invalid: true},
+	} {
+		t.Run(tc.server, func(t *testing.T) {
+			r, err := (Request{Server: tc.server, OpenSSHAliases: true, Mode: ModeProxy}).Normalize()
+			if tc.invalid {
+				if err == nil {
+					t.Fatalf("accepted %q", tc.server)
+				}
+				return
+			}
+			if err != nil || r.UsesOpenSSH() != tc.alias || r.Target() != tc.target || r.User != tc.user || r.portSet != tc.portSet {
+				t.Fatalf("unexpected request: %+v (%v)", r, err)
 			}
 		})
 	}

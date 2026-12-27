@@ -9,7 +9,7 @@ import (
 
 // Server holds install.sh and everything it copies to the server.
 //
-//go:embed VERSION install.sh setup.sh compose.yaml compose.proxy.yaml Dockerfile caddy guard
+//go:embed VERSION install.sh setup.sh compose.yaml compose.proxy.yaml Dockerfile .dockerignore caddy guard
 var Server embed.FS
 
 //go:embed VERSION

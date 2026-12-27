@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| 🖥️ **A server** | The smallest VPS with **Ubuntu** or **Debian** and nothing else on it. The hosting provider sends you its *address* and *password*. |
+| 🖥️ **A server** | A small **Ubuntu** or **Debian** VPS, either standalone or [behind your existing reverse proxy](docs/advanced.md#behind-an-existing-web-server). |
 | 🌐 **A domain** | Optional. Without one you get a free name automatically. |
 
 ## Install
@@ -49,6 +49,16 @@ Have [Node.js](https://nodejs.org)? One line on your computer is enough:
 ```sh
 npx tunvi
 ```
+
+Already use `ssh my-vps`? Enter `my-vps` in the wizard, or preview and install non-interactively:
+
+```sh
+npx tunvi check -domain vpn.example.com my-vps
+npx tunvi install -domain vpn.example.com my-vps
+```
+
+On a shared host, [opt in once](docs/advanced.md#managed-docker-caddy) to let tunvi add one
+dedicated site to Docker Caddy. Otherwise occupied ports stop setup; tunvi never takes them over.
 
 <img src="docs/images/npx.svg" alt="Run npx tunvi, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
 
@@ -83,7 +93,7 @@ Open it, scan the QR code or paste the link, press connect. Step by step: [docs/
 
 - **Looks like an ordinary website.** Real certificate, port 443, and a plain 404 page for everyone without the key.
 - **Yours alone.** The app talks only to your server; there is no account, panel or tracking.
-- **Small and safe.** Three locked-down containers, about 20 MB of memory for the VPN itself.
+- **Small.** About 20 MB of memory for the VPN itself. Just one unprivileged container behind an existing Caddy.
 - **Safe to repeat.** Run the setup again to update; your link stays the same.
 
 Built on [Xray](https://github.com/XTLS/Xray-core) (VLESS + XHTTP + Vision with VLESS Encryption) and

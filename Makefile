@@ -17,6 +17,7 @@ lint: ## Check formatting and find mistakes (needs shellcheck and actionlint)
 
 test: ## Unit tests
 	go test -race ./...
+	python3 -B -m unittest discover -s test -p '*_test.py'
 
 e2e: ## Tests with real containers (needs Docker)
 	./test/e2e.sh

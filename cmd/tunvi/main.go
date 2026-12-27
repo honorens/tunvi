@@ -27,12 +27,14 @@ const usage = `tunvi — your own VPN server in a few minutes
 
   tunvi                              guided setup: just answer the questions
   tunvi install [flags] <server>     set up or update a server
+  tunvi check [flags] <server>       preview setup without changing the server
   tunvi link <server>                show the link and QR code again
   tunvi uninstall <server>           remove tunvi from the server
   tunvi bundle <file.tar.gz>         write the server files (used for releases)
   tunvi version
 
-<server> is an address such as 203.0.113.7, admin@203.0.113.7 or root@vpn.example.com:2222.
+<server> is an address such as 203.0.113.7, admin@203.0.113.7 or root@vpn.example.com:2222,
+or an OpenSSH alias such as vps. Aliases use the SSH config, agent and verified known hosts.
 
 Flags:
 `
@@ -53,14 +55,15 @@ func main() {
 
 type cli struct {
 	ui
-	installer   *deploy.Installer
-	request     deploy.Request
-	keyFile     string
-	fingerprint string
+	installer     *deploy.Installer
+	request       deploy.Request
+	keyFile       string
+	fingerprint   string
+	aliasOverride bool
 }
 
 func run(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) error {
-	c := &cli{ui: newUI(stdin, stdout, stderr)}
+	c := &cli{ui: newUI(stdin, stdout, stderr), request: deploy.Request{OpenSSHAliases: true}}
 	command := "install"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		command, args = args[0], args[1:]
@@ -71,10 +74,10 @@ func run(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.W
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 		flags.PrintDefaults()
-		fmt.Fprint(stderr, "\nFor scripts, set the password in TUNVI_PASSWORD.\n")
+		fmt.Fprint(stderr, "\nFor scripts using an address, set the password in TUNVI_PASSWORD.\n")
 	}
 	flags.StringVar(&c.request.Domain, "domain", "", "your own `name`, for example vpn.example.com (default: a free automatic one)")
-	flags.StringVar((*string)(&c.request.Mode), "mode", "", "`tls or reality` (default: tls)")
+	flags.StringVar((*string)(&c.request.Mode), "mode", "", "`tls, reality or proxy` (default: auto)")
 	flags.StringVar(&c.keyFile, "key", "", "private SSH key `file` (default: your usual keys)")
 	flags.StringVar(&c.fingerprint, "fingerprint", "", "expected `SHA256:…` of the server, instead of asking")
 	flags.BoolVar(&c.request.NewLink, "new-link", false, "replace all keys; old links stop working")
@@ -82,9 +85,14 @@ func run(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.W
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "key" || f.Name == "fingerprint" {
+			c.aliasOverride = true
+		}
+	})
 
 	switch command {
-	case "install", "link", "uninstall":
+	case "install", "check", "link", "uninstall":
 		if flags.NArg() > 1 {
 			flags.Usage()
 			return errors.New("too many arguments")
@@ -125,11 +133,8 @@ func (c *cli) serverCommand(ctx context.Context, command string) error {
 		c.installer.SSHDir = filepath.Join(home, ".ssh")
 		c.installer.KnownHosts.Also = []string{filepath.Join(home, ".ssh", "known_hosts")}
 	}
-	c.request.Password = os.Getenv("TUNVI_PASSWORD")
-	if c.keyFile != "" {
-		if c.request.Key, err = os.ReadFile(c.keyFile); err != nil {
-			return &deploy.Problem{Code: "key_file", Title: "Cannot read the SSH key.", Fix: "Check the file name after -key.", Err: err}
-		}
+	if command == "check" && c.request.NewLink {
+		return &deploy.Problem{Code: "usage", Title: "check does not accept -new-link.", Fix: "Use -new-link only when installing."}
 	}
 
 	c.banner()
@@ -138,7 +143,29 @@ func (c *cli) serverCommand(ctx context.Context, command string) error {
 			return err
 		}
 	}
-	inspection, err := c.installer.Inspect(ctx, c.request)
+	r, err := c.request.Normalize()
+	if err != nil {
+		return err
+	}
+	password, hasPassword := os.LookupEnv("TUNVI_PASSWORD")
+	var inspection *deploy.Inspection
+	if r.UsesOpenSSH() {
+		if c.aliasOverride || hasPassword {
+			return &deploy.Problem{
+				Code: "openssh_options", Title: "OpenSSH aliases cannot use -fingerprint, -key or TUNVI_PASSWORD.",
+				Fix: "Use your SSH configuration, verified known hosts and agent, or enter the server's IP address.",
+			}
+		}
+		inspection, err = c.installer.PrepareOpenSSH(ctx, r)
+	} else {
+		r.Password = password
+		if c.keyFile != "" {
+			if r.Key, err = os.ReadFile(c.keyFile); err != nil {
+				return &deploy.Problem{Code: "key_file", Title: "Cannot read the SSH key.", Fix: "Check the file name after -key.", Err: err}
+			}
+		}
+		inspection, err = c.installer.Inspect(ctx, r)
+	}
 	if err != nil {
 		return err
 	}
@@ -149,7 +176,7 @@ func (c *cli) serverCommand(ctx context.Context, command string) error {
 	for {
 		err := c.execute(ctx, command, inspection)
 		p, ok := errors.AsType[*deploy.Problem](err)
-		canRetry := ok && c.interactive && (p.Code == deploy.CodeAuth || p.Code == deploy.CodeSudoPassword || p.Code == deploy.CodeKeyLocked)
+		canRetry := ok && c.interactive && !r.UsesOpenSSH() && (p.Code == deploy.CodeAuth || p.Code == deploy.CodeSudoPassword || p.Code == deploy.CodeKeyLocked)
 		if !canRetry {
 			return err
 		}
@@ -167,6 +194,14 @@ func (c *cli) execute(ctx context.Context, command string, i *deploy.Inspection)
 	progress := c.startProgress()
 	defer progress.stop()
 	switch command {
+	case "check":
+		plan, err := c.installer.Check(ctx, i, progress.report)
+		if err != nil {
+			return err
+		}
+		progress.finish()
+		_, err = fmt.Fprintln(c.stdout, plan)
+		return err
 	case "uninstall":
 		if err := c.installer.Uninstall(ctx, i, progress.report); err != nil {
 			return err
@@ -195,29 +230,34 @@ func (c *cli) askServer(command string) error {
 	if !c.interactive {
 		return &deploy.Problem{Code: "usage", Title: "No server given.", Fix: "Example: tunvi " + command + " root@203.0.113.7"}
 	}
-	fmt.Fprintln(c.out, "You need a server with Ubuntu or Debian. Its address and password are in the")
-	fmt.Fprintln(c.out, "e-mail or control panel of your hosting provider.")
+	fmt.Fprintln(c.out, "You need a server with Ubuntu or Debian. Enter its address or an OpenSSH alias.")
 	fmt.Fprintln(c.out)
+	var alias bool
 	for {
 		server, err := c.ask("Server address: ")
 		if err != nil {
 			return err
 		}
 		c.request.Server = server
-		if _, err := c.request.Normalize(); err != nil {
+		r, err := c.request.Normalize()
+		if err != nil {
+			if field, ok := errors.AsType[*deploy.FieldError](err); !ok || (field.Field != "server" && field.Field != "user") {
+				return err
+			}
 			c.problem(err)
 			continue
 		}
+		alias = r.UsesOpenSSH()
 		break
 	}
-	if !strings.Contains(c.request.Server, "@") {
+	if !alias && !strings.Contains(c.request.Server, "@") {
 		user, err := c.ask("User name [root]: ")
 		if err != nil {
 			return err
 		}
 		c.request.User = user
 	}
-	if command != "install" || c.request.Domain != "" {
+	if (command != "install" && command != "check") || c.request.Domain != "" {
 		return nil
 	}
 	for {
@@ -241,7 +281,7 @@ func (c *cli) confirm(i *deploy.Inspection, command string) error {
 			Fix: "Check the address. If it is correct, someone may be intercepting the connection.",
 		}
 	}
-	if !i.Known && c.fingerprint == "" {
+	if !i.Request.UsesOpenSSH() && !i.Known && c.fingerprint == "" {
 		fmt.Fprintf(c.out, "First connection to %s.\nFingerprint: %s\n", i.Address, i.Fingerprint)
 		if !c.interactive {
 			return &deploy.Problem{Code: "unknown_host", Title: "This server is not known yet.", Fix: "Pass -fingerprint " + i.Fingerprint + " if it is correct."}
@@ -265,6 +305,9 @@ func (c *cli) confirm(i *deploy.Inspection, command string) error {
 }
 
 func (c *cli) showLink(res *deploy.Result) error {
+	if res.Link == "" {
+		return errors.New("the server did not return a link")
+	}
 	if res.Warning != nil {
 		c.problem(res.Warning)
 	}
