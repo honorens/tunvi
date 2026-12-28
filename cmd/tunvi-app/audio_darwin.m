@@ -210,7 +210,9 @@ static BOOL InstallInputTap(AVAudioInputNode *input, double sampleRate, AVAudioN
 
 - (void)finish:(TunviAudioCode)code {
     if (ActiveAudio != self) return;
-    uint64_t expected = self.requestID;
+    uint64_t requestID = self.requestID;
+    TunviAudioCompletion completion = self.completion;
+    uint64_t expected = requestID;
     atomic_compare_exchange_strong(&RequestedAudio, &expected, 0);
     [NSNotificationCenter.defaultCenter removeObserver:self];
     self.player.delegate = nil;
@@ -224,8 +226,10 @@ static BOOL InstallInputTap(AVAudioInputNode *input, double sampleRate, AVAudioN
         [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
     }
 #endif
+    // Clearing the owner can deallocate self. The callback must use only
+    // values saved above, and must run after the native resources are gone.
     ActiveAudio = nil;
-    self.completion(self.requestID, code);
+    completion(requestID, code);
 }
 
 @end

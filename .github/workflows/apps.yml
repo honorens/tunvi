@@ -87,6 +87,8 @@ jobs:
         with: { distribution: temurin, java-version: "21" }
       - if: matrix.target == 'android'
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - if: matrix.target == 'macos'
+        run: make test-macos-audio
       - name: Sign and package Android
         if: matrix.target == 'android' && github.ref_type == 'tag'
         env:

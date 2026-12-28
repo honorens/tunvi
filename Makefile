@@ -3,7 +3,7 @@ VERSION := $(shell cat VERSION)
 BUILD_NUMBER := $(shell awk -F. '{print $$1 * 10000 + $$2 * 100 + $$3}' VERSION)
 SCRIPTS := install.sh setup.sh guard/guard.sh test/e2e.sh test/install.sh test/npm.sh ios/build-go.sh apple/check-ios-entitlements.sh $(wildcard scripts/*.sh macos/*.sh linux/*.sh)
 
-.PHONY: help lint test e2e cli app screenshots assets ios package-cli package-npm package-macos package-windows package-linux package-android clean
+.PHONY: help lint test test-macos-audio e2e cli app screenshots assets ios package-cli package-npm package-macos package-windows package-linux package-android clean
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -19,6 +19,13 @@ lint: ## Check formatting and find mistakes (needs shellcheck and actionlint)
 test: ## Unit tests
 	go test -race ./...
 	python3 -B -m unittest discover -s test -p '*_test.py'
+	@if [ "$$(uname -s)" = Darwin ]; then $(MAKE) test-macos-audio; fi
+
+test-macos-audio: ## Verify Apple audio lifecycle without accessing a microphone
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+		xcrun clang -O2 -fobjc-arc -fmodules -framework AppKit -framework AVFoundation \
+			-framework UniformTypeIdentifiers macos/AudioLifecycleTests.m -o "$$work/test"; \
+		"$$work/test"
 
 e2e: ## Tests with real containers (needs Docker)
 	./test/e2e.sh
