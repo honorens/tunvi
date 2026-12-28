@@ -1,194 +1,134 @@
 package gui
 
-func (a *App) tr(source string) string {
-	if a.lang == "ru" {
-		if localized, ok := russian[source]; ok {
-			return localized
+import (
+	"embed"
+	"encoding/json"
+	"image"
+	_ "image/png"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+
+	"gioui.org/io/system"
+	"gioui.org/op/paint"
+)
+
+const (
+	sourceLanguage = "en"
+	automatic      = "auto"
+)
+
+type language struct {
+	code, name string
+	rtl        bool
+}
+
+// languages are ordered by the number of speakers. English is the source
+// language: its strings are the keys of every file in locales.
+var languages = []language{
+	{code: "en", name: "English"},
+	{code: "zh", name: "简体中文"},
+	{code: "hi", name: "हिन्दी"},
+	{code: "es", name: "Español"},
+	{code: "fr", name: "Français"},
+	{code: "ar", name: "العربية", rtl: true},
+	{code: "bn", name: "বাংলা"},
+	{code: "pt", name: "Português"},
+	{code: "ru", name: "Русский"},
+	{code: "ur", name: "اردو", rtl: true},
+	{code: "id", name: "Bahasa Indonesia"},
+	{code: "de", name: "Deutsch"},
+	{code: "ja", name: "日本語"},
+	{code: "tr", name: "Türkçe"},
+	{code: "vi", name: "Tiếng Việt"},
+	{code: "ko", name: "한국어"},
+	{code: "fa", name: "فارسی", rtl: true},
+	{code: "it", name: "Italiano"},
+	{code: "th", name: "ไทย"},
+	{code: "pl", name: "Polski"},
+}
+
+//go:embed locales/*.json flags/*.png
+var localeFiles embed.FS
+
+func languageIndex(code string) int {
+	return slices.IndexFunc(languages, func(l language) bool { return l.code == code })
+}
+
+// readLocale returns the translations into a language; user-provided server
+// names, URL examples and technical output are not translated.
+func readLocale(code string) (map[string]string, error) {
+	if code == sourceLanguage {
+		return nil, nil
+	}
+	data, err := localeFiles.ReadFile("locales/" + code + ".json")
+	if err != nil {
+		return nil, err
+	}
+	var translated map[string]string
+	return translated, json.Unmarshal(data, &translated)
+}
+
+// flags are decoded when the settings are opened for the first time.
+var flags = sync.OnceValue(func() []paint.ImageOp {
+	images := make([]paint.ImageOp, len(languages))
+	for i, l := range languages {
+		f, err := localeFiles.Open("flags/" + l.code + ".png")
+		if err != nil {
+			panic("missing bundled flag: " + l.code)
 		}
+		img, _, err := image.Decode(f)
+		_ = f.Close()
+		if err != nil {
+			panic("invalid bundled flag: " + l.code)
+		}
+		images[i] = paint.NewImageOp(img)
+	}
+	return images
+})
+
+func (a *App) tr(source string) string {
+	if localized, ok := a.strings[source]; ok {
+		return localized
 	}
 	return source
 }
 
-// English is the source language. User-provided server names, URL examples,
-// and original technical output are not translated.
-var russian = map[string]string{
-	"Back":           "Назад",
-	"Back to start":  "На главный экран",
-	"Back to import": "К способам импорта",
-	"Cancel import":  "Отменить импорт",
-	"Servers":        "Серверы",
-	"Help":           "Справка",
-	"Settings":       "Настройки",
-	"Language":       "Язык",
-	"Automatic":      "Язык устройства",
-	"Theme":          "Тема",
-	"Dark":           "Тёмная",
-	"Light":          "Светлая",
-	"Selected":       "Выбрано",
-	"Preferences could not be read or saved. Choose an option to try saving again.": "Не удалось прочитать или сохранить настройки. Выберите вариант, чтобы повторить сохранение.",
+func (a *App) setLanguage(code string) {
+	translated, err := readLocale(code)
+	if err != nil {
+		code, translated = sourceLanguage, nil
+	}
+	a.lang, a.strings = code, translated
+	a.theme.Face = typefaces(overpass, code)
+}
 
-	"New VPN":                             "Новый VPN",
-	"Import QR code":                      "Открыть QR-код",
-	"Import server link":                  "Импорт ссылки",
-	"Paste a link":                        "Вставить ссылку",
-	"Import link":                         "Импортировать ссылку",
-	"Server link":                         "Ссылка сервера",
-	"Scan with camera":                    "Сканировать камерой",
-	"Choose QR photo":                     "Выбрать фото с QR-кодом",
-	"Waiting for a QR code…":              "Ожидание QR-кода…",
-	"Point your camera at a QR code.":     "Наведите камеру на QR-код.",
-	"Use a saved photo or screenshot.":    "Выберите сохранённое фото или снимок экрана.",
-	"Use the server link you were given.": "Используйте полученную ссылку на сервер.",
-	"Paste the link you received. Importing won't connect you.": "Вставьте полученную ссылку. Импорт не запускает VPN.",
-	"Importing adds a server. It does not start the VPN.":       "Импорт добавляет сервер, но не запускает VPN.",
-	"No supported Tunvi QR code was imported.":                  "Не удалось импортировать QR-код Tunvi.",
-	"This isn't a supported Tunvi link.":                        "Эта ссылка не поддерживается Tunvi.",
-	"Remove a profile before importing more.":                   "Удалите один профиль, чтобы добавить новый.",
+func (a *App) locale() system.Locale {
+	l := system.Locale{Language: a.lang}
+	if i := languageIndex(a.lang); i >= 0 && languages[i].rtl {
+		l.Direction = system.RTL
+	}
+	return l
+}
 
-	"Not connected":                 "Нет подключения",
-	"Waiting for system permission": "Ожидание разрешения системы",
-	"Loading profiles…":             "Загрузка профилей…",
-	"Connecting":                    "Подключение",
-	"Connected":                     "Подключено",
-	"Reconnecting":                  "Переподключение",
-	"Disconnecting":                 "Отключение",
-	"VPN error":                     "Ошибка VPN",
-	"Connect":                       "Подключить",
-	"Disconnect":                    "Отключить",
-	"Cancel connection":             "Отменить подключение",
-	"Stop VPN":                      "Остановить VPN",
-	"External VPN app required":     "Нужно другое VPN-приложение",
-	"Use a VPN app":                 "Открыть варианты подключения",
-	"Scan on another device":        "Сканируйте код на другом устройстве",
-	"invalid VPN profile":           "Недействительный профиль VPN",
-	"invalid VPN routing policy":    "Недопустимые правила маршрутизации VPN",
-	"VPN operation already in progress or active": "VPN уже работает или выполняет другую операцию",
-	"VPN session controller closed":               "Управление VPN завершено",
-	"no matching VPN operation":                   "Нет активной операции VPN",
-	"VPN status unavailable":                      "Не удалось определить состояние VPN",
-	"VPN operation or policy unsupported":         "Операция или правила маршрутизации не поддерживаются",
-	"VPN permission denied":                       "Нет разрешения на запуск VPN",
-	"VPN connection failed":                       "Не удалось подключить VPN",
-	"VPN data-plane verification failed":          "Не удалось подтвердить передачу данных через VPN",
-	"VPN disconnection failed":                    "Не удалось отключить VPN",
-	"VPN startup cleanup could not be confirmed":  "Не удалось подтвердить остановку VPN после сбоя запуска",
-	"VPN operation timed out":                     "Истекло время ожидания операции VPN",
-	"VPN operation failed":                        "Не удалось выполнить операцию VPN",
-
-	"VPN server":                                  "Сервер VPN",
-	"Select server":                               "Выбрать сервер",
-	"Selected server":                             "Выбранный сервер",
-	"Remove selected profile":                     "Удалить выбранный профиль",
-	"Remember selected profile":                   "Сохранить выбранный профиль",
-	"Replace remembered profile":                  "Заменить сохранённый профиль",
-	"saved on this device":                        "сохранён на этом устройстве",
-	"Saved on this device.":                       "Профиль сохранён на этом устройстве.",
-	"No servers added yet.":                       "Серверы ещё не добавлены.",
-	"Accessing protected profile storage…":        "Открываем защищённое хранилище профилей…",
-	"Disconnect the VPN before changing servers.": "Отключите VPN, прежде чем менять сервер.",
-	"Profiles aren't saved after you quit Tunvi.": "После выхода из Tunvi профили не сохраняются.",
-	"You can remember one profile on this device. Other profiles aren't saved after you quit Tunvi.":               "На этом устройстве можно сохранить один профиль. Остальные профили удаляются при выходе из Tunvi.",
-	"Protected profile storage is unavailable. No plaintext copy was saved.":                                       "Защищённое хранилище недоступно. Незашифрованная копия не сохранена.",
-	"This version of Tunvi sets up servers. To connect, import your link or QR code into a compatible VPN app.":    "Эта версия Tunvi настраивает серверы. Чтобы подключиться, импортируйте ссылку или QR-код в совместимое VPN-приложение.",
-	"This VPN does not bypass server blocks. Sites blocked by your server won't open.":                             "Этот VPN не обходит блокировки на сервере. Заблокированные сервером сайты не откроются.",
-	"Add it using a QR code or a server link. Importing does not start the VPN; choose Connect when you're ready.": "Добавьте сервер по QR-коду или ссылке. Импорт не запускает VPN. Когда будете готовы, выберите «Подключить».",
-	"Add your server using a server link or an available QR option, then open it in a compatible VPN app.":         "Добавьте сервер по ссылке или QR-коду, если эта возможность доступна, затем используйте совместимое VPN-приложение.",
-	"Choose New VPN to set up a server you rent. Tunvi will show a QR code and a link to use on other devices.":    "Выберите «Новый VPN», чтобы настроить арендованный сервер. Tunvi покажет QR-код и ссылку для других устройств.",
-	"Already have a server?": "Уже есть сервер?",
-	"Starting from scratch?": "Хотите создать сервер?",
-
-	"Server address":                   "Адрес сервера",
-	"Password":                         "Пароль",
-	"Server password":                  "Пароль сервера",
-	"User name":                        "Имя пользователя",
-	"Domain (optional)":                "Домен (необязательно)",
-	"SSH key (optional)":               "Ключ SSH (необязательно)",
-	"Paste into %s":                    "Вставить в поле «%s»",
-	"Set up my server":                 "Настроить сервер",
-	"More options":                     "Дополнительные параметры",
-	"Back to server setup":             "К настройке сервера",
-	"VPN settings":                     "Параметры VPN",
-	"Back to more options":             "К дополнительным параметрам",
-	"Reality mode":                     "Режим Reality",
-	"Allow Russian sites":              "Разрешить российские сайты",
-	"Replace the existing setup":       "Заменить текущую конфигурацию",
-	"Find it in your hosting account.": "Адрес указан в личном кабинете хостинга.",
-	"Leave blank for a free domain.":   "Оставьте поле пустым для бесплатного домена.",
-	"Leave this empty if you log in with an SSH key from this computer.":                                       "Оставьте поле пустым, если входите с ключом SSH на этом компьютере.",
-	"Paste a private key to log in without a password. If the key has a passphrase, enter it as the password.": "Вставьте закрытый ключ для входа без пароля. Если ключ защищён парольной фразой, введите её в поле пароля.",
-	"Change the connection mode or replace an old link.":                                                       "Измените режим подключения или замените старую ссылку.",
-	"Hides the VPN better from strict networks.":                                                               "Помогает скрывать VPN в сетях со строгими ограничениями.",
-	"By default the server blocks these destinations.":                                                         "По умолчанию сервер блокирует такие подключения.",
-	"Creates a new link. Links you already shared stop working.":                                               "Создаёт новую ссылку. Ранее выданные ссылки перестанут работать.",
-	"The clipboard does not contain readable text.":                                                            "В буфере обмена нет читаемого текста.",
-	"The clipboard is empty.":                                                                                  "Буфер обмена пуст.",
-	"The clipboard text is too long for this field.":                                                           "Текст в буфере обмена слишком длинный для этого поля.",
-	"Paste one line of text into this field.":                                                                  "Вставьте в это поле одну строку текста.",
-	"Enter the address of your server.":                                                                        "Введите адрес сервера.",
-	"The port after “:” must be a number from 1 to 65535.":                                                     "После двоеточия укажите номер порта от 1 до 65535.",
-	"This does not look like a server address. Example: 203.0.113.7":                                           "Это не похоже на адрес сервера. Пример: 203.0.113.7",
-	"This does not look like a user name. It is usually “root”.":                                               "Это не похоже на имя пользователя. Обычно используется «root».",
-	"This does not look like a domain. Example: vpn.example.com":                                               "Это не похоже на доменное имя. Пример: vpn.example.com",
-
-	"Is this your server?": "Это ваш сервер?",
-	"Check your domain":    "Проверьте домен",
-	"Fingerprint":          "Отпечаток ключа",
-	"You connect to this server for the first time. If your hosting provider shows a fingerprint (ED25519), compare it with this one.": "Вы впервые подключаетесь к этому серверу. Если хостинг показывает отпечаток ключа ED25519, сравните его с этим.",
-	"Yes, continue":        "Да, продолжить",
-	"Continue anyway":      "Всё равно продолжить",
-	"Go back":              "Вернуться",
-	"Cancel":               "Отменить",
-	"Building your tunnel": "Настраиваем VPN-туннель",
-	"This usually takes two to five minutes. Keep the app open.": "Обычно это занимает от двух до пяти минут. Не закрывайте приложение.",
-	"Logging in":                  "Вход на сервер",
-	"Checking the server":         "Проверка сервера",
-	"Preparing Docker":            "Подготовка Docker",
-	"Preparing the configuration": "Подготовка конфигурации",
-	"Starting the tunnel":         "Запуск туннеля",
-	"Verifying HTTPS":             "Проверка HTTPS",
-	"Removing tunvi":              "Удаление tunvi",
-	"Your VPN server is ready":    "Ваш VPN-сервер готов",
-	"Almost there":                "Почти готово",
-	"Connect on this device":      "Подключить на этом устройстве",
-	"Copy the link":               "Скопировать ссылку",
-	"Copied":                      "Скопировано",
-	"No VPN app yet? Get one:":    "Нет VPN-приложения? Скачайте:",
-	"for":                         "для",
-	"this computer":               "этого компьютера",
-	"Download →":                  "Скачать →",
-	"Then scan the code with it, or copy the link and import it, and connect.":                                                                         "Отсканируйте код или скопируйте ссылку в VPN-приложение, затем подключитесь.",
-	"Then copy the link, choose “Import from clipboard” in the app and connect. Other devices can scan the code.":                                      "Скопируйте ссылку, выберите в VPN-приложении «Импорт из буфера обмена», затем подключитесь. На других устройствах можно сканировать код.",
-	"On another device, import the link or scan the QR code. You don't need to set up the server again.":                                               "На другом устройстве импортируйте ссылку или отсканируйте QR-код. Повторная настройка сервера не нужна.",
-	"Anyone with this link can use your server, so share it only privately. To see it again, set up the same server once more: nothing changes on it.": "Ссылкой может воспользоваться любой, у кого она есть. Передавайте её только лично. Чтобы снова увидеть ссылку, запустите настройку того же сервера: на нём ничего не изменится.",
-	"Open this address in your browser:":                     "Откройте этот адрес в браузере:",
-	"The browser did not open. Go to this address yourself:": "Не удалось открыть браузер. Перейдите по этому адресу вручную:",
-	"Set up another server":                                  "Настроить другой сервер",
-	"The tunnel is blocked":                                  "Не удалось настроить туннель",
-	"Change the details":                                     "Изменить данные",
-	"Try again":                                              "Повторить попытку",
-	"Review VPN settings":                                    "Открыть параметры VPN",
-	"Show technical details":                                 "Показать технические сведения",
-	"Hide technical details":                                 "Скрыть технические сведения",
-	"Copy the details":                                       "Скопировать сведения",
-	"Something went wrong.":                                  "Что-то пошло не так.",
-	"Try again: it is safe to repeat the setup at any time.": "Повторите попытку: настройку можно безопасно запускать снова.",
-	"The server did not let us in.":                          "Сервер не разрешил войти.",
-	"Check the address and your internet connection, and that the server is running.":                         "Проверьте адрес, подключение к интернету и убедитесь, что сервер работает.",
-	"Wait a minute if the server was just created. Otherwise check the address and the SSH port.":             "Если сервер только что создан, подождите минуту. Иначе проверьте адрес и порт SSH.",
-	"The connection to the server broke.":                                                                     "Связь с сервером прервалась.",
-	"Check your internet connection and try again.":                                                           "Проверьте подключение к интернету и повторите попытку.",
-	"The SSH key is protected.":                                                                               "Ключ SSH защищён.",
-	"Enter the passphrase of the key as the password.":                                                        "Введите парольную фразу ключа в поле пароля.",
-	"This is not a private SSH key.":                                                                          "Это не закрытый ключ SSH.",
-	"Could not copy the files to the server.":                                                                 "Не удалось скопировать файлы на сервер.",
-	"Check that the disk of the server is not full, then try again.":                                          "Проверьте, есть ли место на диске сервера, и повторите попытку.",
-	"The server refused administrator rights.":                                                                "Сервер не предоставил права администратора.",
-	"Check the password, or log in as root.":                                                                  "Проверьте пароль или войдите как root.",
-	"Enter the password of this user, or log in as root.":                                                     "Введите пароль этого пользователя или войдите как root.",
-	"The setup was interrupted.":                                                                              "Настройка прервана.",
-	"Try again: it continues safely where it stopped.":                                                        "Повторите попытку: настройка безопасно продолжится с места остановки.",
-	"Your server works, but it cannot be reached from here.":                                                  "Сервер работает, но недоступен с этого устройства.",
-	"Open ports 80 and 443 in the firewall of your hosting provider. Then the link starts to work by itself.": "Откройте порты 80 и 443 в брандмауэре хостинга. После этого ссылка заработает.",
-	"Turn on “Replace the existing setup”. Links you already shared will stop working.":                       "Включите «Заменить текущую конфигурацию». Ранее выданные ссылки перестанут работать.",
-	"Try again. If it keeps failing, open the details and report the problem.":                                "Повторите попытку. Если ошибка повторится, откройте технические сведения и сообщите о проблеме.",
+func deviceLanguage(locale string) string {
+	if locale == "" {
+		for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+			if locale = os.Getenv(key); locale != "" {
+				break
+			}
+		}
+	}
+	code := strings.ToLower(strings.TrimSpace(locale))
+	if i := strings.IndexAny(code, "-_.@"); i >= 0 {
+		code = code[:i]
+	}
+	if code == "in" { // the older code that Java still reports for Indonesian
+		code = "id"
+	}
+	if languageIndex(code) < 0 {
+		return sourceLanguage
+	}
+	return code
 }

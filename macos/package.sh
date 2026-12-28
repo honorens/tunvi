@@ -33,6 +33,7 @@ plutil -replace LSMinimumSystemVersion -string "$minos" "$info"
 plutil -replace LSMultipleInstancesProhibited -bool YES "$info"
 plutil -replace TunviPacketProviderIdentifier -string "$provider_id" "$info"
 plutil -replace TunviPacketServiceGroup -string "$group" "$info"
+set_camera_usage "$info"
 cp "$MACOS_APP_PROFILE" "$app/Contents/embedded.provisionprofile"
 
 bash "$here/build-packet.sh" "$app" "$MACOS_EXTENSION_PROFILE" "$2" "$3"

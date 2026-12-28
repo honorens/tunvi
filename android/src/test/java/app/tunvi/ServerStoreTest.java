@@ -7,16 +7,16 @@ import java.io.IOException;
 
 import org.junit.Test;
 
-public class ProfileStoreTest {
+public class ServerStoreTest {
     @Test public void documentReaderAcceptsExactLimit() throws IOException {
-        byte[] input = new byte[ProfileStore.LINK_LIMIT];
+        byte[] input = new byte[ServerStore.LIMIT];
         input[input.length - 1] = 42;
-        assertArrayEquals(input, ProfileStore.readLimited(new ByteArrayInputStream(input), input.length));
+        assertArrayEquals(input, ServerStore.readLimited(new ByteArrayInputStream(input), input.length));
     }
 
     @Test(expected = IOException.class)
     public void documentReaderRejectsOneBytePastLimit() throws IOException {
-        byte[] input = new byte[ProfileStore.LINK_LIMIT + 1];
-        ProfileStore.readLimited(new ByteArrayInputStream(input), ProfileStore.LINK_LIMIT);
+        byte[] input = new byte[ServerStore.LIMIT + 1];
+        ServerStore.readLimited(new ByteArrayInputStream(input), ServerStore.LIMIT);
     }
 }

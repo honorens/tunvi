@@ -19,16 +19,15 @@ type browser struct {
 	link   *hyperlink.Hyperlink
 }
 
-func newBrowser(w *app.Window) *browser { return &browser{window: w} }
-
 // attach is called when the native window appears or changes; Android needs it to start other apps.
-func (b *browser) attach(e app.ViewEvent) {
+func (b *browser) attach(w *app.Window, e app.ViewEvent) {
 	if !e.Valid() {
 		return
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	config := giohyperlink.NewConfigFromViewEvent(b.window, e)
+	b.window = w
+	config := giohyperlink.NewConfigFromViewEvent(w, e)
 	if b.link == nil {
 		b.link = hyperlink.NewHyperlink(config)
 		return

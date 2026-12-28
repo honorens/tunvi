@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -18,6 +19,8 @@ import (
 	"github.com/honorens/tunvi/internal/gui"
 )
 
+const phone = runtime.GOOS == "android" || runtime.GOOS == "ios"
+
 func main() {
 	go func() {
 		if err := run(); err != nil {
@@ -29,19 +32,60 @@ func main() {
 }
 
 func run() error {
-	phone := runtime.GOOS == "android" || runtime.GOOS == "ios"
 	data, err := app.DataDir()
 	if err != nil {
 		return err
 	}
-	installer := &deploy.Installer{KnownHosts: deploy.KnownHosts{File: filepath.Join(data, "tunvi", "known_hosts")}}
+	data = filepath.Join(data, "tunvi")
+	host := newHost(data)
+	if host == nil {
+		return nil // the instance that already runs shows its window
+	}
+	defer host.close()
+
+	installer := &deploy.Installer{KnownHosts: deploy.KnownHosts{File: filepath.Join(data, "known_hosts")}}
 	if home, err := os.UserHomeDir(); err == nil && !phone {
 		installer.SSHDir = filepath.Join(home, ".ssh")
 		installer.KnownHosts.Also = []string{filepath.Join(home, ".ssh", "known_hosts")}
 	}
+	var links browser
+	opts := gui.Options{
+		Phone:           phone,
+		Clients:         clients.For(runtime.GOOS, runtime.GOARCH),
+		OpenURL:         links.open,
+		Invalidate:      host.invalidate,
+		PreferencesPath: filepath.Join(data, "preferences.json"),
+	}
+	configureDevice(&opts, data)
+	if opts.VPN != nil {
+		defer opts.VPN.Close()
+	}
+	host.configure(&opts)
+	ui, err := gui.New(installer, opts)
+	if err != nil {
+		return err
+	}
+	defer ui.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go ui.Run(ctx)
+	host.start(ui)
 
-	var w app.Window
-	background := gui.Background
+	// Each round is one window. In between the app lives in the tray.
+	for {
+		w := new(app.Window)
+		host.opened(w)
+		err := show(w, ui, host, &links)
+		ui.PauseCamera()
+		if err != nil || !host.closed() {
+			return err
+		}
+	}
+}
+
+// show runs a window until it is closed.
+func show(w *app.Window, ui *gui.App, host *host, links *browser) error {
+	background := ui.Background()
 	w.Option(
 		app.Title("Tunvi"),
 		app.Size(940, 620),
@@ -49,32 +93,31 @@ func run() error {
 		app.StatusColor(background),
 		app.NavigationColor(background),
 	)
-	links := newBrowser(&w)
-	opts := gui.Options{
-		Phone:           phone,
-		Clients:         clients.For(runtime.GOOS, runtime.GOARCH),
-		OpenURL:         links.open,
-		Invalidate:      w.Invalidate,
-		PreferencesPath: filepath.Join(data, "tunvi", "preferences.json"),
-	}
-	configureDevice(&opts)
-	if opts.VPN != nil {
-		defer opts.VPN.Close()
-	}
-	ui, err := gui.New(installer, opts)
-	if err != nil {
-		return err
-	}
 	var ops op.Ops
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
 		case app.ViewEvent:
-			links.attach(e)
+			links.attach(w, e)
+			// Mobile hosts suspend capture in their native lifecycle hooks.
+			// A system permission dialog may itself temporarily hide the view.
+			if !phone && !e.Valid() {
+				ui.PauseCamera()
+			}
+		case app.ConfigEvent:
+			minimized := e.Config.Mode == app.Minimized
+			host.setMinimized(minimized)
+			if !phone && minimized {
+				ui.PauseCamera()
+			}
 		case app.FrameEvent:
+			// Draw the tunnel edge-to-edge; only inset interactive content.
+			// NewContext would otherwise apply the same insets a second time.
+			insets := e.Insets
+			e.Insets = app.Insets{}
 			gtx := app.NewContext(&ops, e)
-			event.Op(gtx.Ops, &w)
+			event.Op(gtx.Ops, w)
 			for ui.CanGoBack() {
 				ev, ok := gtx.Event(key.Filter{Name: key.NameBack}, key.Filter{Name: key.NameEscape})
 				if !ok {
@@ -85,8 +128,8 @@ func run() error {
 				}
 			}
 			ui.Layout(gtx, layout.Inset{
-				Top: e.Insets.Top, Bottom: e.Insets.Bottom,
-				Left: e.Insets.Left, Right: e.Insets.Right,
+				Top: insets.Top, Bottom: insets.Bottom,
+				Left: insets.Left, Right: insets.Right,
 			})
 			e.Frame(gtx.Ops)
 			if next := ui.Background(); next != background {

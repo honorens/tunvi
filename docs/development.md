@@ -19,11 +19,27 @@ The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, n
 | `make test` | Go race tests, every screen rendered, and Python 3.9+ site ownership and rollback tests |
 | `make e2e` | Docker tests: all server modes, standalone and shared installations over SSH |
 | `make app` | run the graphical app |
+| `make assets` | rebuild the bundled fonts and flags after changing `internal/gui/locales` |
 | `make screenshots` | render the images in `docs/images/screens` |
 | `make package-<target>` | release files in `dist/`: `cli`, `npm` (after `cli`), `macos`, `windows`, `linux`, `android` |
 | `make ios` | generate the Xcode project; its scheme contains a UI test for a connected device |
 
-Linux needs the packages in `.github/linux-packages.txt`, plus `zenity` at runtime for QR import.
+Linux needs the packages in `.github/linux-packages.txt`, plus `zenity` at runtime for the
+image picker. Live scanning uses V4L2 and the signed-in user's video-device permissions.
+Windows uses Media Foundation and respects the desktop camera privacy setting.
+On macOS use the packaged app for camera access; `make app` has no privacy usage description.
+Android uses Camera2; both Apple hosts use AVFoundation. Hosts supply upright grayscale frames
+to `internal/camera`, which decodes the viewfinder crop in memory. The preview, file picker
+and clipboard all share the same profile validator. No capture is stored or uploaded.
+
+The tunnel is baked into images once per window size (`internal/gui/tunnel_bake.go`), and a frame
+mostly copies rectangles from them. Keep it that way: in Gio every path, scaled image or stroke in a
+frame needs its own stencil pass, which costs milliseconds on a budget phone. Check changes with
+`go test ./internal/gui -run xxx -bench Frame`; the test binary also runs from `adb shell`.
+
+A translation is one JSON file in `internal/gui/locales`, keyed by the English string. Tests check
+that every language has the same strings and that the bundled fonts contain their characters.
+
 Android needs `ANDROID_HOME` with an NDK, platform 36 and build-tools 36.0.0, and Java 17+.
 `TUNVI_VPN_PREVIEW=1 make package-android` builds the isolated Android host for device tests.
 Use that same variable with `make package-linux` or `make package-windows` for native VPN

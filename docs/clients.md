@@ -2,15 +2,28 @@
 
 ## Someone sent you a code
 
-1. Save the picture from your conversation. In Tunvi choose **Import QR code** →
-   **Choose QR photo**. If the code is on another screen, use **Scan with camera** on your phone.
-   For a text link, select **Paste a link** instead.
-2. Check the server name. Importing alone does not start a connection.
-3. Press **Connect** and approve the device's VPN prompt. The same button now disconnects.
-   Use **Servers** to switch profiles when disconnected or to remember one on this device.
-   Use the gear to change language or appearance.
+1. Tap the large QR symbol. If you already have a profile, open the server stack at the
+   top left, then choose the QR symbol at the bottom.
+2. Frame a single code in the lens. If prompted, tap the lens again to request camera
+   access. You can also select a saved image at the bottom left or paste a server link
+   at the bottom right (Ctrl+V or ⌘V on desktop). Neither action needs camera access.
+3. Importing selects a server but does **not** connect. Review its name in the server
+   list. Press the power symbol to connect and approve the device's VPN prompt.
+   A green lock indicates a verified connection. Press power again to disconnect.
 
-## If you see “Use a VPN app”
+Swipe right for servers or left for settings on touch devices. On desktop, use the
+top-left stack and top-right gear. In the server list, select a server to use it. While
+connected, choosing another one moves the connection there. The selected server has a QR
+symbol to share it and a bin to remove it; tap the check mark that replaces the bin to
+confirm. The list is saved, encrypted with a key from the credential store of the device.
+Settings control theme, motion and language. Hold the mouse over an icon to see its name.
+
+On a computer, closing the window keeps Tunvi in the menu bar (macOS) or the notification
+area (Windows, Linux). Its menu connects, disconnects and switches servers; **Quit Tunvi**
+ends the app. On Linux desktops without a tray, such as GNOME without the *AppIndicator*
+extension, closing the window quits.
+
+## If the power button has an external arrow
 
 This build has no active system tunnel component. Copy the link to a compatible client below.
 The [native client notes](vpn-preview.md) explain the differences between packages.

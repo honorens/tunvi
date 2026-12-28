@@ -27,20 +27,20 @@ import (
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
-type appleProfileVault struct{}
+type appleServerVault struct{}
 
 func configureVPN(opts *gui.Options) {
 	if appleVPNAvailable() {
 		opts.VPN = vpn.NewSession(appleDriver{}, vpn.Options{})
 	}
-	opts.Vault = appleProfileVault{}
+	opts.Vault = appleServerVault{}
 	opts.ScanFile = scanAppleFile
-	opts.ScanCamera = scanAppleCamera
+	opts.Camera = liveCamera
 }
 
 type appleProfileReply struct {
-	value profile.Profile
-	err   error
+	text string
+	err  error
 }
 
 var appleProfiles struct {
@@ -48,64 +48,48 @@ var appleProfiles struct {
 	waiting sync.Map
 }
 
-func (appleProfileVault) Load(ctx context.Context) (profile.Profile, error) {
-	return iosProfileRequest(ctx, C.TunviProfileLoad, profile.Profile{})
+func (appleServerVault) Load(ctx context.Context) (string, error) {
+	return iosProfileRequest(ctx, C.TunviServersLoad, "")
 }
 
-func (appleProfileVault) Save(ctx context.Context, p profile.Profile) error {
-	if !p.IsValid() {
-		return vpn.CodeInvalidProfile
-	}
-	_, err := iosProfileRequest(ctx, C.TunviProfileSave, p)
-	return err
-}
-
-func (appleProfileVault) Delete(ctx context.Context) error {
-	_, err := iosProfileRequest(ctx, C.TunviProfileDelete, profile.Profile{})
+func (appleServerVault) Save(ctx context.Context, text string) error {
+	_, err := iosProfileRequest(ctx, C.TunviServersSave, text)
 	return err
 }
 
 func scanAppleFile(ctx context.Context) (profile.Profile, error) {
-	return iosProfileRequest(ctx, C.TunviProfileImportImage, profile.Profile{})
+	link, err := iosProfileRequest(ctx, C.TunviProfileImportImage, "")
+	if err != nil {
+		return profile.Profile{}, err
+	}
+	return profile.Parse(link)
 }
 
-func scanAppleCamera(ctx context.Context) (profile.Profile, error) {
-	return iosProfileRequest(ctx, C.TunviProfileScanCamera, profile.Profile{})
-}
-
-func iosProfileRequest(ctx context.Context, op C.int32_t, p profile.Profile) (profile.Profile, error) {
+func iosProfileRequest(ctx context.Context, op C.int32_t, text string) (string, error) {
 	limit := 10 * time.Second
-	if op == C.TunviProfileImportImage || op == C.TunviProfileScanCamera {
+	if op == C.TunviProfileImportImage {
 		limit = 2 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	if err := ctx.Err(); err != nil {
-		return profile.Profile{}, err
-	}
 	id := appleProfiles.id.Add(1)
 	ch := make(chan appleProfileReply, 1)
 	appleProfiles.waiting.Store(id, ch)
 	defer appleProfiles.waiting.Delete(id)
-	var link *C.char
-	if p.IsValid() {
-		link = C.CString(p.Link())
-	}
-	C.tunviIOSProfileRequest(C.uint64_t(id), op, link)
-	if link != nil {
-		C.free(unsafe.Pointer(link))
-	}
+	secret := C.CString(text)
+	C.tunviIOSProfileRequest(C.uint64_t(id), op, secret)
+	C.free(unsafe.Pointer(secret))
 	select {
 	case reply := <-ch:
-		return reply.value, reply.err
+		return reply.text, reply.err
 	case <-ctx.Done():
 		C.TunviProfileCancel(C.uint64_t(id))
-		return profile.Profile{}, ctx.Err()
+		return "", ctx.Err()
 	}
 }
 
 //export tunviProfileReply
-func tunviProfileReply(id C.uint64_t, code C.int32_t, link *C.char) {
+func tunviProfileReply(id C.uint64_t, code C.int32_t, text *C.char) {
 	target, ok := appleProfiles.waiting.LoadAndDelete(uint64(id))
 	if !ok {
 		return
@@ -113,15 +97,13 @@ func tunviProfileReply(id C.uint64_t, code C.int32_t, link *C.char) {
 	var reply appleProfileReply
 	switch code {
 	case C.TunviProfileOK:
-		if link != nil {
-			reply.value, reply.err = profile.Parse(C.GoString(link))
+		if text != nil {
+			reply.text = C.GoString(text)
 		}
 	case C.TunviProfileCanceled:
 		reply.err = context.Canceled
 	case C.TunviProfileInvalid:
 		reply.err = vpn.CodeInvalidProfile
-	case C.TunviProfilePermissionDenied:
-		reply.err = vpn.CodePermissionDenied
 	case C.TunviProfileBusy:
 		reply.err = vpn.CodeBusy
 	case C.TunviProfileUnavailable:

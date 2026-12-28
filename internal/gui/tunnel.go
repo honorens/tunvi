@@ -13,206 +13,142 @@ import (
 	"gioui.org/op/paint"
 )
 
-// Leave the lamps and passing road visible at the edges, but soften the
-// moving lane markings behind the action label, even on a bright theme.
-func shadeDashboard(gtx layout.Context, bg color.NRGBA, light bool) {
-	size := gtx.Constraints.Max
-	edge, center := uint8(0x95), uint8(0xe5)
-	if light {
-		edge, center = 0xcd, 0xf2
-	}
-	band := func(top, bottom int, start, end float32, from, to uint8) {
-		defer clip.Rect(image.Rect(0, top, size.X, bottom)).Push(gtx.Ops).Pop()
-		paint.LinearGradientOp{
-			Stop1: f32.Pt(0, start*float32(size.Y)), Color1: alpha(bg, from),
-			Stop2: f32.Pt(0, end*float32(size.Y)), Color2: alpha(bg, to),
-		}.Add(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-	}
-	band(0, size.Y/2, 0.2, 0.5, edge, center)
-	band(size.Y/2, size.Y, 0.7, 1, center, edge)
-}
-
-// mood is what the tunnel expresses.
-type mood int
-
-const (
-	idle    mood = iota // slow drift
-	driving             // work in progress
-	arrived             // done: the exit is green and wide open
-	blocked             // red lamps, no motion
-)
-
-// tunnel draws an endless road tunnel. The exit grows with the progress of the work.
+// The camera looks down a tube with a road at y=.6. A point on the wall
+// (x,y) projects to (x/z,y/z). Both lighting and moving geometry use the
+// same coordinates, so the vanishing point stays locked to the control.
+//
+// Everything that keeps its place on the screen is baked once (tunnel_bake.go).
+// A frame then costs a few untransformed rectangles: Gio copies those directly,
+// while every path or scaled image needs its own stencil pass.
 type tunnel struct {
+	bake     tunnelBake
+	resized  time.Time
+	size     image.Point
 	last     time.Time
-	distance float32 // travelled, in wall segments
-	speed    float32 // segments per second
-	opening  float32 // 0…1, current size of the exit
-	light    color.NRGBA
-	exit     color.NRGBA
+	distance float64
+	speed    float64
+	tint     color.NRGBA
 }
 
 const (
-	segments = 22   // visible wall segments
-	viewer   = 0.55 // distance of the eye to the first segment
+	eye      = 1.7 // projection: a cross section at depth z has radius eye/z
+	nearest  = .45 // depth of the closest visible cross section
+	road     = .6
+	lampGap  = 2.0
+	lampSize = 1.15
+	// A live resize stretches the old bake, and paints a sharp one when it ends.
+	resizeDelay = 200 * time.Millisecond
 )
 
-// step moves the animation on; everything eases towards the target of the mood.
-func (t *tunnel) step(now time.Time, m mood, progress float32) {
-	speed, light, door := float32(0.35), sodium, chalk
-	switch m {
-	case driving:
-		speed = 3.2
-	case arrived:
-		speed, progress, door = 0.8, 1, exitLit
-	case blocked:
-		speed, light = 0, alarm
+func (t *tunnel) step(now time.Time, speed float64, tint color.NRGBA, reduced bool) {
+	if t.last.IsZero() || reduced {
+		t.speed, t.tint, t.last = speed, tint, now
 	}
-	if t.last.IsZero() {
-		t.speed, t.light, t.exit, t.opening = speed, light, door, progress
-	}
-	dt := float32(now.Sub(t.last).Seconds())
-	if t.last.IsZero() || dt < 0 {
-		dt = 0
-	}
+	dt := min(.08, max(0, now.Sub(t.last).Seconds()))
 	t.last = now
-	// After a pause (window hidden) continue instead of jumping.
-	dt = min(dt, 0.1)
-	ease := 1 - float32(math.Exp(-float64(dt)*2.5))
+	ease := 1 - math.Exp(-dt*4)
 	t.speed += (speed - t.speed) * ease
-	t.opening += (progress - t.opening) * ease
-	t.light = mix(t.light, light, ease)
-	t.exit = mix(t.exit, door, ease)
-	t.distance = float32(math.Mod(float64(t.distance+t.speed*dt), 1<<12))
+	t.tint = mix(t.tint, tint, float32(ease))
+	t.distance = math.Mod(t.distance+t.speed*dt, 4)
 }
 
-func (t *tunnel) Layout(gtx layout.Context) layout.Dimensions {
+// prepare keeps the bake in step with the window and the theme.
+func (t *tunnel) prepare(gtx layout.Context, center image.Point, palette uiColors, busy bool) {
 	size := gtx.Constraints.Max
-	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	if t.size != size {
+		t.size, t.resized = size, gtx.Now
+	}
+	b := &t.bake
+	if b.ready() && b.palette == palette {
+		if b.size == size && b.center == center {
+			return
+		}
+		// A keyboard or a drag changes the size many times in a row.
+		if busy {
+			return
+		}
+		if wait := t.resized.Add(resizeDelay); gtx.Now.Before(wait) {
+			gtx.Execute(op.InvalidateCmd{At: wait})
+			return
+		}
+	}
+	*b = bakeTunnel(size, center, palette)
+}
+
+// draw paints the tunnel. Nothing within hidden pixels of the center is visible.
+func (t *tunnel) draw(gtx layout.Context, center image.Point, hidden float32, palette uiColors, busy bool) {
+	t.prepare(gtx, center, palette, busy)
+	b, size := &t.bake, gtx.Constraints.Max
+	// The lamp color shines through the transparent parts of both images.
+	paint.Fill(gtx.Ops, t.tint)
+	b.paint(gtx, b.wall, image.Rectangle{Max: size})
+
+	sx, sy := tunnelScale(size)
+	window := image.Rectangle{Max: size}
+	// reveal shows the lit wall in a rectangle given in cross-section units.
+	reveal := func(x0, y0, x1, y1 float32) {
+		r := image.Rect(
+			center.X+int(math.Round(float64(x0*sx))), center.Y+int(math.Round(float64(y0*sy))),
+			center.X+int(math.Round(float64(x1*sx))), center.Y+int(math.Round(float64(y1*sy))),
+		).Intersect(window)
+		if r.Empty() {
+			return
+		}
+		paint.FillShape(gtx.Ops, t.tint, clip.Rect(r).Op())
+		b.paint(gtx, b.lit, r)
+	}
+	for z := 1.35 - float32(math.Mod(t.distance, lampGap)); ; z += lampGap {
+		near, far := eye/max(nearest, z), eye/max(.1, z+lampSize)
+		if reach := near * float32(math.Hypot(float64(sx), float64(sy))); reach < hidden || near < .1 {
+			break
+		}
+		// Each group of lamps has its own axis along which it travels, and
+		// the rectangles of different groups never meet inside the window.
+		reveal(-.67*near, -.866*near, .67*near, -.866*far)
+		reveal(-.62*near, road*far, .62*near, road*near)
+		for _, side := range [...]float32{-1, 1} {
+			x0, x1 := side*.98*far, side*.98*near
+			reveal(min(x0, x1), 0, max(x0, x1), min(.37*near, .59*far))
+		}
+	}
+	t.ribs(gtx, center, sx, sy, hidden)
+}
+
+// ribs are the receding expansion joints. The floor cuts off their lower edge.
+func (t *tunnel) ribs(gtx layout.Context, center image.Point, sx, sy, hidden float32) {
+	size := gtx.Constraints.Max
+	corner := image.Pt(max(center.X, size.X-center.X), max(center.Y, size.Y-center.Y))
+	outside := 1.05 * hypot(float32(corner.X)/sx, float32(corner.Y)/sy)
+	defer op.Offset(center).Push(gtx.Ops).Pop()
+	for z := .9 - float32(math.Mod(t.distance, 1)); ; z++ {
+		if z < nearest || eye/z > outside {
+			continue
+		}
+		k := eye / z
+		if k*max(sx, sy) < hidden || k < .13 {
+			return
+		}
+		t.bake.paintRib(gtx, k*sx, k*sy, k/ribFull)
+	}
+}
+
+// tunnelScale is the size of the cross section with radius 1, in pixels.
+func tunnelScale(size image.Point) (sx, sy float32) {
 	w, h := float32(size.X), float32(size.Y)
-	center := f32.Pt(w/2, h*0.56)
-	// The nearest segment has to cover the corners of the view.
-	unit := max(w, h) * 0.62
-
-	whole, phase := math.Modf(float64(t.distance))
-	depth := func(i int) float32 { return viewer + float32(i) - float32(phase) }
-	paint.Fill(gtx.Ops, t.wall(int(whole), depth(0)))
-	for i := range segments {
-		z := depth(i + 1)
-		if z <= 0.05 {
-			continue
-		}
-		paint.FillShape(gtx.Ops, t.wall(int(whole)+i+1, z), arch(center, unit/z).Op(gtx.Ops))
-	}
-
-	far := unit / depth(segments)
-	// The exit grows from a distant spot to a gate that fills a good part of the view.
-	gate := far + (unit*0.42-far)*t.opening*t.opening
-	for i := 5; i >= 1; i-- {
-		glow := gate * (1 + 0.22*float32(i))
-		paint.FillShape(gtx.Ops, alpha(t.exit, uint8(26-3*i)), arch(center, glow).Op(gtx.Ops))
-	}
-	t.road(gtx, center, unit, far, depth)
-	t.lamps(gtx, center, unit, int(whole), depth)
-	paint.FillShape(gtx.Ops, mix(t.exit, white, 0.35), arch(center, gate).Op(gtx.Ops))
-	return layout.Dimensions{Size: size}
+	return max(w*.50, h*.37), max(h*.50, w*.32)
 }
 
-// wall is lit by the lamps of every other segment and fades into the haze.
-func (t *tunnel) wall(n int, z float32) color.NRGBA {
-	base := rgb(0x1b2125)
-	if n%2 == 0 {
-		base = mix(rgb(0x2b3237), t.light, 0.16)
+func drawTexture(gtx layout.Context, texture paint.ImageOp, w, h float32) {
+	size := texture.Size()
+	if size.X == 0 || size.Y == 0 {
+		return
 	}
-	return mix(base, mix(asphalt, t.light, 0.22), min(z/float32(segments), 1))
+	transform := f32.AffineId().Scale(f32.Point{}, f32.Pt(w/float32(size.X), h/float32(size.Y))).Offset(f32.Pt(-w/2, -h/2))
+	defer op.Affine(transform).Push(gtx.Ops).Pop()
+	texture.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
 }
 
-func (t *tunnel) road(gtx layout.Context, c f32.Point, unit, far float32, depth func(int) float32) {
-	const nearZ = 0.18
-	quad := func(x0, x1, sNear, sFar float32, col color.NRGBA) {
-		var p clip.Path
-		p.Begin(gtx.Ops)
-		p.MoveTo(c.Add(f32.Pt(x0*sFar, floor*sFar)))
-		p.LineTo(c.Add(f32.Pt(x1*sFar, floor*sFar)))
-		p.LineTo(c.Add(f32.Pt(x1*sNear, floor*sNear)))
-		p.LineTo(c.Add(f32.Pt(x0*sNear, floor*sNear)))
-		p.Close()
-		paint.FillShape(gtx.Ops, col, clip.Outline{Path: p.End()}.Op())
-	}
-	near := unit / nearZ
-	quad(-0.72, 0.72, near, far, rgb(0x101315))
-	quad(-0.70, -0.665, near, far, alpha(chalk, 0x70))
-	quad(0.665, 0.70, near, far, alpha(chalk, 0x70))
-	for i := range segments {
-		z0 := max(depth(i), nearZ)
-		z1 := depth(i) + 0.45
-		if z1 <= nearZ {
-			continue
-		}
-		fade := 1 - z0/float32(segments)
-		quad(-0.022, 0.022, unit/z0, unit/z1, alpha(chalk, uint8(230*fade)))
-	}
-}
-
-func (t *tunnel) lamps(gtx layout.Context, c f32.Point, unit float32, whole int, depth func(int) float32) {
-	for i := segments - 1; i >= 0; i-- {
-		z := depth(i)
-		if (whole+i)%2 != 0 || z < 0.3 {
-			continue
-		}
-		s := unit / z
-		for _, x := range []float32{-0.34, 0.34} {
-			at := c.Add(f32.Pt(x*s, -0.70*s))
-			for g := 3; g >= 1; g-- {
-				r := s * 0.05 * float32(g)
-				paint.FillShape(gtx.Ops, alpha(t.light, 0x1c), pill(at, r*2, r).Op(gtx.Ops))
-			}
-			paint.FillShape(gtx.Ops, mix(t.light, white, 0.45), pill(at, s*0.06, s*0.014).Op(gtx.Ops))
-		}
-	}
-}
-
-// Shape of the tunnel relative to its center: straight walls, round ceiling, flat floor.
-const (
-	halfWidth = 0.95
-	spring    = -0.10 // where the ceiling starts to curve
-	ceiling   = -0.92
-	floor     = 0.52
-)
-
-type outlinePath func(p *clip.Path)
-
-func (o outlinePath) Op(ops *op.Ops) clip.Op {
-	var p clip.Path
-	p.Begin(ops)
-	o(&p)
-	p.Close()
-	return clip.Outline{Path: p.End()}.Op()
-}
-
-func arch(c f32.Point, s float32) outlinePath {
-	const k = 0.5523 // cubic approximation of a quarter ellipse
-	pt := func(x, y float32) f32.Point { return c.Add(f32.Pt(x*s, y*s)) }
-	rise := float32(spring - ceiling)
-	return func(p *clip.Path) {
-		p.MoveTo(pt(-halfWidth, floor))
-		p.LineTo(pt(-halfWidth, spring))
-		p.CubeTo(pt(-halfWidth, spring-rise*k), pt(-halfWidth*k, ceiling), pt(0, ceiling))
-		p.CubeTo(pt(halfWidth*k, ceiling), pt(halfWidth, spring-rise*k), pt(halfWidth, spring))
-		p.LineTo(pt(halfWidth, floor))
-	}
-}
-
-// pill is an ellipse with the given radii.
-func pill(c f32.Point, rx, ry float32) outlinePath {
-	const k = 0.5523
-	pt := func(x, y float32) f32.Point { return c.Add(f32.Pt(x*rx, y*ry)) }
-	return func(p *clip.Path) {
-		p.MoveTo(pt(-1, 0))
-		p.CubeTo(pt(-1, -k), pt(-k, -1), pt(0, -1))
-		p.CubeTo(pt(k, -1), pt(1, -k), pt(1, 0))
-		p.CubeTo(pt(1, k), pt(k, 1), pt(0, 1))
-		p.CubeTo(pt(-k, 1), pt(-1, k), pt(-1, 0))
-	}
+func stroke(gtx layout.Context, path clip.PathSpec, width float32, c color.NRGBA) {
+	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: path, Width: width}.Op())
 }

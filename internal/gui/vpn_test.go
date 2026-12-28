@@ -2,10 +2,13 @@ package gui
 
 import (
 	"context"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gioui.org/io/transfer"
 
 	"github.com/honorens/tunvi/internal/deploy"
 	"github.com/honorens/tunvi/internal/vpn"
@@ -17,22 +20,34 @@ const sampleVPLink = "vless://00000000-0000-4000-8000-000000000000@vpn.example.c
 	"&flow=xtls-rprx-vision&type=xhttp&path=%2F0123456789abcdef0123456789abcdef%2F" +
 	"&mode=packet-up&security=tls&sni=vpn.example.com&fp=firefox&alpn=h2%2Chttp%2F1.1&host=vpn.example.com#tunvi-test"
 
+var secondLink = strings.Replace(sampleVPLink, "#tunvi-test", "#Second", 1)
+
 func cancelScan(context.Context) (profile.Profile, error) { return profile.Profile{}, context.Canceled }
 
-func TestVPNImportsDoNotConnect(t *testing.T) {
+// waitForServer draws until the short pause after a scan is over.
+func waitForServer(t *testing.T, h *harness) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); h.screen != screenWelcome; h.frame() {
+		if time.Now().After(deadline) {
+			t.Fatalf("no server was imported, still on screen %d", h.screen)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if h.vpn.selected == nil || h.vpn.selected.profile.Link() != sampleVPLink {
+		t.Fatal("the imported server is not selected")
+	}
+}
+
+func TestPastedLinkDoesNotConnect(t *testing.T) {
 	h, commands := newVPNHarness(t)
 	openVPNFromWelcome(t, h)
 	h.vpn.chooseLink.Click()
 	h.frame()
-	if !h.vpn.linkEntry {
-		t.Fatal("the link form did not open")
-	}
-	h.vpn.link.SetText(sampleVPLink)
-	h.vpn.importLink.Click()
+	h.router.Queue(transfer.DataEvent{Type: clipboardText, Open: func() io.ReadCloser {
+		return io.NopCloser(strings.NewReader(sampleVPLink))
+	}})
 	h.frame()
-	if h.vpn.selected == nil || len(h.vpn.profiles) != 1 || h.vpn.link.Text() != "" {
-		t.Fatal("link was not imported and cleared from the editor")
-	}
+	waitForServer(t, h)
 	if h.opts.VPN.Snapshot().State != vpn.Idle {
 		t.Fatal("importing changed the VPN session")
 	}
@@ -62,15 +77,9 @@ func TestVPNQRChoicesImportWithoutConnecting(t *testing.T) {
 				h.vpn.file.Click()
 			}
 			h.frame()
-			select {
-			case <-h.wake:
-				h.frame()
-			case <-time.After(time.Second):
-				t.Fatal("the selected QR source was not called")
-			}
-			if h.screen != screenWelcome || h.vpn.cancelScan != nil || h.vpn.link.Text() != "" ||
-				h.vpn.selected == nil || h.vpn.selected.profile.Link() != sampleVPLink {
-				t.Fatal("QR scanning should select an imported server without leaving credentials in the editor")
+			waitForServer(t, h)
+			if h.vpn.cancelScan != nil {
+				t.Fatal("the scan is still running")
 			}
 			select {
 			case <-requests:
@@ -109,7 +118,7 @@ func TestVPNConnectUsesInstallResult(t *testing.T) {
 func TestDesktopQRExportWithoutNativeVPN(t *testing.T) {
 	h := newHarness(t, &fakeBackend{})
 	h.opts.ScanFile = func(context.Context) (profile.Profile, error) { return profile.Parse(sampleVPLink) }
-	h.show(screenWelcome)
+	h.show(screenServers)
 	h.frame()
 	h.newServer.Click()
 	h.frame()
@@ -121,7 +130,7 @@ func TestDesktopQRExportWithoutNativeVPN(t *testing.T) {
 	}
 	h.vpn.file.Click()
 	h.frame()
-	h.waitFor(screenWelcome)
+	waitForServer(t, h)
 	if h.server.Text() != "preserve.example.com" || h.vpn.selected == nil {
 		t.Fatal("the scanner did not preserve the installer form and import the profile")
 	}
@@ -140,10 +149,10 @@ func TestDesktopQRExportWithoutNativeVPN(t *testing.T) {
 
 func TestServerSelectionUsesChosenProfile(t *testing.T) {
 	h, commands := newVPNHarness(t)
-	h.vpn.add(parsedProfile(sampleVPLink))
+	h.vpn.add(parsedProfile(sampleVPLink), true)
 	first := h.vpn.selected
-	h.vpn.add(parsedProfile(strings.Replace(sampleVPLink, "#tunvi-test", "#Second", 1)))
-	if len(h.vpn.profiles) != 2 {
+	h.vpn.add(parsedProfile(secondLink), true)
+	if len(h.vpn.servers) != 2 {
 		t.Fatal("could not import two profiles")
 	}
 	h.show(screenWelcome)
@@ -155,7 +164,9 @@ func TestServerSelectionUsesChosenProfile(t *testing.T) {
 	}
 	first.choose.Click()
 	h.frame()
-	h.Back()
+	if h.screen != screenWelcome {
+		t.Fatal("choosing a server did not close the list")
+	}
 	h.frame()
 	h.vpn.connect.Click()
 	h.frame()
@@ -221,7 +232,7 @@ func TestPrimaryActionCancelsAndDisconnects(t *testing.T) {
 		}
 	}
 	h.show(screenWelcome)
-	h.vpn.add(parsedProfile(sampleVPLink))
+	h.vpn.add(parsedProfile(sampleVPLink), true)
 	waitFor(vpn.Idle)
 	h.vpn.connect.Click()
 	h.frame()
@@ -244,6 +255,7 @@ func TestPrimaryActionCancelsAndDisconnects(t *testing.T) {
 
 type transitionDriver struct {
 	state   atomic.Uint32
+	host    atomic.Pointer[string] // label of the last server
 	actions chan string
 }
 
@@ -252,7 +264,9 @@ func (d *transitionDriver) Query(context.Context) (vpn.SystemSnapshot, error) {
 	return vpn.SystemSnapshot{State: s, ProbeVerified: s == vpn.Connected}, nil
 }
 
-func (d *transitionDriver) Connect(context.Context, vpn.Request) error {
+func (d *transitionDriver) Connect(_ context.Context, r vpn.Request) error {
+	label := r.Profile.Label()
+	d.host.Store(&label)
 	d.state.Store(uint32(vpn.AwaitingPermission))
 	d.actions <- "connect"
 	return nil
@@ -268,6 +282,64 @@ func (d *transitionDriver) Disconnect(context.Context) error {
 	d.state.Store(uint32(vpn.Idle))
 	d.actions <- "disconnect"
 	return nil
+}
+
+// Switching from the tray has to work without a single frame: there may be no window.
+func TestMenuMovesConnectionToAnotherServer(t *testing.T) {
+	driver := &transitionDriver{actions: make(chan string, 4)}
+	menus := make(chan Menu, 100)
+	a, err := New(&fakeBackend{}, Options{
+		VPN:  vpn.NewSession(driver, vpn.Options{PollInterval: 10 * time.Millisecond}),
+		Menu: func(m Menu) { menus <- m },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.opts.VPN.Close)
+	a.vpn.add(parsedProfile(sampleVPLink), true)
+	a.vpn.add(parsedProfile(secondLink), false)
+	go a.Run(t.Context())
+	timeout := time.After(10 * time.Second)
+	menu := func(ok func(Menu) bool) Menu {
+		t.Helper()
+		for {
+			select {
+			case m := <-menus:
+				if ok(m) {
+					return m
+				}
+			case <-timeout:
+				t.Fatal("the menu did not reach the expected state")
+			}
+		}
+	}
+	action := func(want string) {
+		t.Helper()
+		select {
+		case got := <-driver.actions:
+			if got != want {
+				t.Fatalf("driver got %q, want %q", got, want)
+			}
+		case <-timeout:
+			t.Fatalf("driver did not get %q", want)
+		}
+	}
+	menu(func(m Menu) bool { return m.Toggle == "Connect" })
+	a.Toggle()
+	menu(func(m Menu) bool { return m.Toggle == "Cancel connection" })
+	action("connect")
+	driver.state.Store(uint32(vpn.Connected))
+	m := menu(func(m Menu) bool { return m.Connected })
+	if len(m.Servers) != 2 || !m.Servers[0].Selected || m.Toggle != "Disconnect" {
+		t.Fatalf("unexpected menu: %+v", m)
+	}
+	a.UseServer(m.Servers[1].ID)
+	menu(func(m Menu) bool { return m.Servers[1].Selected && m.Toggle == "Cancel connection" })
+	action("disconnect")
+	action("connect")
+	if got := *driver.host.Load(); got != "Second" {
+		t.Fatalf("connected to %q", got)
+	}
 }
 
 func newVPNHarness(t *testing.T) (*harness, <-chan vpn.Request) {

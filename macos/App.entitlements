@@ -8,6 +8,8 @@
     <string>$(DEVELOPMENT_TEAM)</string>
     <key>com.apple.developer.system-extension.install</key>
     <true/>
+    <key>com.apple.security.device.camera</key>
+    <true/>
     <key>com.apple.developer.networking.networkextension</key>
     <array>
         <string>packet-tunnel-provider-systemextension</string>

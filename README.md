@@ -10,12 +10,13 @@
 
 ## How it works
 
-**Someone sent you a QR code?** Save the picture. Open Tunvi → **Import QR code** →
-**Choose QR photo**. On a device with the built-in VPN, press **Connect** and approve the
-system prompt. Otherwise, [use a compatible VPN app](docs/clients.md). You don't need a server
-password to use a shared code.
+**Someone sent you a QR code?** Tap the large QR symbol in Tunvi. Scan the code, choose
+a saved image at the bottom left, or paste a server link at the bottom right. Importing
+does not connect you. Press the power symbol to connect and approve the VPN prompt.
+On portable builds, [use a compatible VPN app](docs/clients.md).
 
-**Setting up your own server?** Choose **New VPN**.
+**Setting up your own server?** Open the server stack at the top left, then choose the
+cloud upload icon.
 
 <img src="docs/images/steps.svg" alt="1. Enter your server. 2. Wait a few minutes. 3. Scan the code." width="100%">
 
@@ -43,11 +44,6 @@ password to use a shared code.
 | **iPhone, iPad** | [build it with Xcode](docs/install.md#iphone-and-ipad) (not in the App Store) |
 
 The computer may warn about an unknown developer: [what to press](docs/install.md#first-start).
-
-<p align="center">
-  <img src="docs/images/screens/welcome.png" alt="Tunvi home screen" width="49%">
-  <img src="docs/images/screens/done.png" alt="The finished setup with a QR code" width="49%">
-</p>
 
 ### With npx
 
@@ -110,4 +106,6 @@ Working on the code: [docs/development.md](docs/development.md).
 ## License
 
 MIT, see [LICENSE](LICENSE). The app includes the [Overpass](https://github.com/RedHatOfficial/Overpass)
-fonts under the [SIL Open Font License](internal/gui/fonts/OFL.txt).
+and [Noto](https://notofonts.github.io) fonts under the
+[SIL Open Font License](internal/gui/fonts/OFL.txt), and flags from
+[circle-flags](https://github.com/HatScripts/circle-flags) ([MIT](internal/gui/flags/LICENSE.md)).

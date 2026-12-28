@@ -49,7 +49,10 @@ case "${1:-}" in
       bash macos/package.sh "$app" "$VERSION" "${FULL_VERSION##*.}"
     else
       bash scripts/vpn-notices.sh "$app/Contents/Resources/Licenses/App" ./cmd/tunvi-app
-      codesign --force --options runtime --sign "${MACOS_IDENTITY:--}" "$app"
+      # shellcheck source=macos/signing.sh
+      source macos/signing.sh
+      set_camera_usage "$app/Contents/Info.plist"
+      codesign --force --options runtime --entitlements macos/Portable.entitlements --sign "${MACOS_IDENTITY:--}" "$app"
       codesign --verify --strict "$app"
     fi
     ditto -c -k --norsrc --noextattr --keepParent "$app" dist/Tunvi-macos.zip

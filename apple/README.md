@@ -39,12 +39,15 @@ during approval, an independently verified connection, disconnect and
 credential removal, switching uplinks, and reopening the app while the
 VPN is still up. Use a test profile and keep it out of build and device logs.
 
-The profile vault (`TunviProfile.h`) stores one explicitly remembered
-profile in a separate app-only, when-unlocked, device-only Keychain group.
-The packet extension cannot read it. Files and camera imports scan in
-memory with Vision and return a candidate to Go for full validation.
-Camera import uses a photo the user confirms, not continuous scanning.
-Neither import saves an image or remembers the profile automatically.
+The server vault (`TunviProfile.h`) stores the server list in a separate
+app-only, when-unlocked, device-only Keychain group.
+The packet extension cannot read it. The iOS file picker scans saved
+images in memory with Vision and sends a candidate to Go for validation.
+On iOS and macOS, the QR button pulls live grayscale frames from
+AVFoundation into the app's viewfinder. The app asks for camera access
+only when requested and stops capture when the viewfinder closes or the
+app leaves the foreground. Camera frames stay in memory; neither import
+saves images or starts the VPN.
 
 The macOS Developer ID channel uses the same Objective-C packet provider
 but a different bundle, entitlement, activation flow and credential handoff.

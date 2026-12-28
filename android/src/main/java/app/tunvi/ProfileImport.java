@@ -15,7 +15,6 @@ import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,6 +25,7 @@ import java.util.Collections;
 
 final class ProfileImport {
     static final String FAILED = "!";
+    static final int LINK_LIMIT = 4096;
     private static final int FILE_LIMIT = 16 * 1024 * 1024;
     private static final int MAX_EDGE = 2048;
     private static final int MAX_SOURCE_EDGE = 32768;
@@ -37,22 +37,14 @@ final class ProfileImport {
                 .openAssetFileDescriptor(source, "r", cancellation)) {
             if (asset == null || asset.getLength() > FILE_LIMIT) return FAILED;
             try (InputStream input = asset.createInputStream()) {
-                return read(context, input, true, cancellation);
+                return read(context, input, cancellation);
             }
         } catch (IOException | RuntimeException ignored) {
             return FAILED;
         }
     }
 
-    static String capture(Context context, File source, CancellationSignal cancellation) {
-        try (InputStream input = new FileInputStream(source)) {
-            return read(context, input, false, cancellation);
-        } catch (IOException | RuntimeException ignored) {
-            return FAILED;
-        }
-    }
-
-    private static String read(Context context, InputStream input, boolean acceptText,
+    private static String read(Context context, InputStream input,
                                CancellationSignal cancellation) throws IOException {
         // Decode from an unshared, unlinked snapshot, not a mutable provider
         // stream. A killed process leaves no named copy of the imported bytes.
@@ -60,7 +52,7 @@ final class ProfileImport {
         try (RandomAccessFile snapshot = new RandomAccessFile(copy, "rw")) {
             if (!copy.delete()) throw new IOException("Could not unlink import snapshot");
             int size = copy(input, snapshot, cancellation);
-            if (acceptText && size > 0 && size <= ProfileStore.LINK_LIMIT) {
+            if (size > 0 && size <= LINK_LIMIT) {
                 snapshot.seek(0);
                 byte[] bytes = new byte[size];
                 snapshot.readFully(bytes);
@@ -141,8 +133,8 @@ final class ProfileImport {
     }
 
     static String candidate(String text) {
-        if (text.length() > ProfileStore.LINK_LIMIT
-                || text.getBytes(StandardCharsets.UTF_8).length > ProfileStore.LINK_LIMIT) return FAILED;
+        if (text.length() > LINK_LIMIT
+                || text.getBytes(StandardCharsets.UTF_8).length > LINK_LIMIT) return FAILED;
         String link = text.trim();
         return link.startsWith("vless://") ? link : FAILED;
     }

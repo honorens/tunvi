@@ -3,12 +3,16 @@ package gui
 import (
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op"
+	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 const (
@@ -17,18 +21,16 @@ const (
 	maxPrefSize = 4096
 )
 
-// This file contains UI preferences only. Credentials remain in ProfileVault
-// (when explicitly requested) or in memory.
+// This file contains UI preferences only. Credentials belong in ServerVault.
 type preferences struct {
-	Language string `json:"language"`
-	Theme    string `json:"theme"`
+	Language      string `json:"language"`
+	Theme         string `json:"theme"`
+	ReducedMotion bool   `json:"reducedMotion,omitempty"`
 }
 
 func (p preferences) normalized() preferences {
-	switch p.Language {
-	case "en", "ru":
-	default:
-		p.Language = "auto"
+	if languageIndex(p.Language) < 0 {
+		p.Language = automatic
 	}
 	if p.Theme != themeLight {
 		p.Theme = themeDark
@@ -83,43 +85,34 @@ func writePreferences(path string, p preferences) error {
 	return os.Rename(f.Name(), path)
 }
 
-func deviceLanguage(locale string) string {
-	if locale == "" {
-		for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-			if locale = os.Getenv(key); locale != "" {
-				break
-			}
-		}
-	}
-	locale = strings.ToLower(strings.TrimSpace(locale))
-	if i := strings.IndexAny(locale, "-_.@"); i >= 0 {
-		locale = locale[:i]
-	}
-	if locale == "ru" {
-		return "ru"
-	}
-	return "en"
-}
-
 func (a *App) applyPreferences() {
-	a.lang = a.prefs.Language
-	if a.lang == "auto" {
-		a.lang = deviceLanguage(a.opts.Language)
+	lang := a.prefs.Language
+	if lang == automatic {
+		lang = deviceLanguage(a.opts.Language)
 	}
+	a.setLanguage(lang)
 	applyTheme(a.theme, a.prefs.Theme)
 }
 
 func (a *App) updatePreferences(gtx layout.Context) {
 	p := a.prefs
 	clicked := false
-	for i, lang := range []string{"auto", "en", "ru"} {
+	if a.deviceLanguage.Clicked(gtx) {
+		p.Language, clicked = automatic, true
+	}
+	for i, l := range languages {
 		if a.languageChoices[i].Clicked(gtx) {
-			p.Language, clicked = lang, true
+			p.Language, clicked = l.code, true
 		}
 	}
 	for i, theme := range []string{themeDark, themeLight} {
 		if a.themeChoices[i].Clicked(gtx) {
 			p.Theme, clicked = theme, true
+		}
+	}
+	for i := range a.motionChoices {
+		if a.motionChoices[i].Clicked(gtx) {
+			p.ReducedMotion, clicked = i == 1, true
 		}
 	}
 	if p != a.prefs || (clicked && a.prefErr) {
@@ -129,32 +122,60 @@ func (a *App) updatePreferences(gtx layout.Context) {
 	}
 }
 
+var (
+	nightGlyph  = vectorGlyph(icons.ImageBrightness3)
+	dayGlyph    = vectorGlyph(icons.ImageWBSunny)
+	motionGlyph = vectorGlyph(icons.AVSlowMotionVideo)
+	stillGlyph  = vectorGlyph(icons.AVPause)
+)
+
+func flagGlyph(i int) inputGlyph {
+	return func(gtx layout.Context, _ color.NRGBA) layout.Dimensions {
+		size := gtx.Constraints.Max
+		defer op.Offset(size.Div(2)).Push(gtx.Ops).Pop()
+		drawTexture(gtx, flags()[i], float32(size.X), float32(size.Y))
+		return layout.Dimensions{Size: size}
+	}
+}
+
 func (a *App) preferencesScreen() []layout.Widget {
-	rows := []layout.Widget{a.backTitle("Settings", "Back to start"), gap(10)}
+	group := func(name string, options ...control) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
+			semantic.DescriptionOp(a.tr(name)).Add(gtx.Ops)
+			return a.controls(options...)(gtx)
+		}
+	}
+	rows := []layout.Widget{
+		group("Theme",
+			control{click: &a.themeChoices[0], name: "Dark", glyph: nightGlyph, selected: a.prefs.Theme == themeDark},
+			control{click: &a.themeChoices[1], name: "Light", glyph: dayGlyph, selected: a.prefs.Theme == themeLight}),
+		group("Motion",
+			control{click: &a.motionChoices[0], name: "Animate tunnel", glyph: motionGlyph, selected: !a.prefs.ReducedMotion},
+			control{click: &a.motionChoices[1], name: "Reduce motion", glyph: stillGlyph, selected: a.prefs.ReducedMotion}),
+		a.languageScreen,
+	}
 	if a.prefErr {
-		rows = append(rows, a.errorRow("Preferences could not be read or saved. Choose an option to try saving again."), gap(10))
-	}
-	rows = append(rows, strong(a.theme, a.tr("Language")).Layout, gap(8))
-	for i, name := range []string{"Automatic", "English", "Русский"} {
-		selected := a.prefs.Language == []string{"auto", "en", "ru"}[i]
-		detail := ""
-		if selected {
-			detail = a.tr("Selected")
-		}
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return choiceCard(gtx, a.theme, &a.languageChoices[i], a.tr(name), detail, langGlyph, selected, selected)
-		}, gap(8))
-	}
-	rows = append(rows, gap(4), strong(a.theme, a.tr("Theme")).Layout, gap(8))
-	for i, name := range []string{"Dark", "Light"} {
-		selected := a.prefs.Theme == []string{themeDark, themeLight}[i]
-		detail := ""
-		if selected {
-			detail = a.tr("Selected")
-		}
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return choiceCard(gtx, a.theme, &a.themeChoices[i], a.tr(name), detail, themeGlyph, selected, selected)
-		}, gap(8))
+		rows = append(rows, a.warning("Preferences could not be read or saved. Choose an option to try saving again."))
 	}
 	return rows
+}
+
+// languageScreen is a full block of flags: the device language, then the rest.
+func (a *App) languageScreen(gtx layout.Context) layout.Dimensions {
+	semantic.DescriptionOp(a.tr("Language")).Add(gtx.Ops)
+	const columns = 7
+	items := make([]control, 0, len(languages)+1)
+	items = append(items, control{click: &a.deviceLanguage, name: "Automatic", glyph: globeGlyph, selected: a.prefs.Language == automatic})
+	for i, l := range languages {
+		items = append(items, control{click: &a.languageChoices[i], name: l.name, glyph: flagGlyph(i), selected: a.prefs.Language == l.code})
+	}
+	cell := gtx.Constraints.Max.X / columns
+	gap := gtx.Dp(4)
+	for i, item := range items {
+		at := op.Offset(image.Pt(i%columns*cell+gap/2, i/columns*cell+gap/2)).Push(gtx.Ops)
+		a.button(gtx, item, cell-gap, true)
+		at.Pop()
+	}
+	rows := (len(items) + columns - 1) / columns
+	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, rows*cell)}
 }

@@ -3,7 +3,7 @@ VERSION := $(shell cat VERSION)
 BUILD_NUMBER := $(shell awk -F. '{print $$1 * 10000 + $$2 * 100 + $$3}' VERSION)
 SCRIPTS := install.sh setup.sh guard/guard.sh test/e2e.sh test/install.sh test/npm.sh ios/build-go.sh apple/check-ios-entitlements.sh $(wildcard scripts/*.sh macos/*.sh linux/*.sh)
 
-.PHONY: help lint test e2e cli app screenshots ios package-cli package-npm package-macos package-windows package-linux package-android clean
+.PHONY: help lint test e2e cli app screenshots assets ios package-cli package-npm package-macos package-windows package-linux package-android clean
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -32,6 +32,9 @@ app: ## Run the graphical app
 
 screenshots: ## Render the app screens for the documentation
 	go test ./internal/gui -run TestScenes -count=1 -screenshots "$(CURDIR)/docs/images/screens"
+
+assets: ## Rebuild the bundled fonts and flags (needs fonttools and rsvg-convert)
+	python3 scripts/assets.py
 
 ios/Assets.xcassets/AppIcon.appiconset: cmd/tunvi-app/appicon.png
 	mkdir -p $@

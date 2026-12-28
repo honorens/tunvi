@@ -71,7 +71,20 @@ func newHarness(t *testing.T, b *fakeBackend) *harness {
 	return h
 }
 
+// drain does the work of Run between frames, on the goroutine of the test.
+func (h *harness) drain() {
+	for {
+		select {
+		case f := <-h.updates:
+			f()
+		default:
+			return
+		}
+	}
+}
+
 func (h *harness) frame() {
+	h.drain()
 	h.ops.Reset()
 	h.Layout(layout.Context{
 		Ops: &h.ops, Now: time.Now(), Source: h.router.Source(),

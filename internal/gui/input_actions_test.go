@@ -2,13 +2,14 @@ package gui
 
 import (
 	"image"
+	"image/color"
 	"io"
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"gioui.org/gpu/headless"
-	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/semantic"
 	"gioui.org/io/transfer"
@@ -16,6 +17,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 )
 
 func TestInputPasteReplacesOnlyItsField(t *testing.T) {
@@ -79,105 +81,58 @@ func TestInputRejectsOversizeAndMultilinePaste(t *testing.T) {
 	}
 }
 
-func TestInputTextSlotCentered(t *testing.T) {
-	th, err := newTheme()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		name, text string
-		scale      float32
-		mono       bool
-	}{
-		{name: "placeholder", scale: 1},
-		{name: "filled", text: "Example", scale: 1},
-		{name: "large font", text: "Example", scale: 2},
-		{name: "multiline key", text: "example line one\nexample line two", scale: 1, mono: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newField("Example", "Placeholder", "", key.HintText)
-			f.mono, f.SingleLine = tt.mono, !tt.mono
-			f.SetText(tt.text)
-			r := new(input.Router)
-			ops := new(op.Ops)
-			f.input(layout.Context{
-				Constraints: layout.Constraints{Max: image.Pt(320, 180)},
-				Metric:      unit.Metric{PxPerDp: 1, PxPerSp: tt.scale},
-				Ops:         ops,
-				Source:      r.Source(),
-			}, th)
-			r.Frame(ops)
-			var editor, action image.Rectangle
-			for _, node := range r.AppendSemantics(nil) {
-				switch {
-				case node.Desc.Class == semantic.Editor:
-					editor = node.Desc.Bounds
-				case node.Desc.Class == semantic.Button && node.Desc.Label == "Paste into Example":
-					action = node.Desc.Bounds
-				}
-			}
-			if editor.Empty() || action.Empty() {
-				t.Fatal("input or paste action is missing from the accessibility tree")
-			}
-			difference := editor.Min.Y + editor.Max.Y - action.Min.Y - action.Max.Y
-			if difference < 4 || difference > 8 {
-				t.Fatalf("the editor line box is %.1f px below the button center, want a 3 px optical correction", float64(difference)/2)
-			}
-			if action.Dx() < 48 || action.Dy() < 48 {
-				t.Fatal("the paste target is smaller than 48 dp")
-			}
-		})
-	}
-}
-
-func TestInputInkIsOpticallyCentered(t *testing.T) {
-	th, err := newTheme()
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, err := headless.NewWindow(320, 96)
+// Text sits in the middle of its control because the line box is centered and
+// the bundled fonts have even metrics. Nothing is shifted by hand.
+func TestTextIsVerticallyCentered(t *testing.T) {
+	const width, height, scale = 640, 200, 2
+	w, err := headless.NewWindow(width, height)
 	if err != nil {
 		t.Skip("no headless graphics device")
 	}
 	defer w.Release()
-	for _, tt := range []struct{ name, hint, value string }{
-		{"numeric hint", "203.0.113.7", ""},
-		{"domain hint", "vpn.example.com", ""},
-		{"domain text", "vpn.example.com", "vpn.example.com"},
-		{"password hint", "Server password", ""},
+	h := newHarness(t, &fakeBackend{})
+	input := func(hint, value string) layout.Widget {
+		f := newField("Example", hint, "", key.HintText)
+		f.SetText(value)
+		return func(gtx layout.Context) layout.Dimensions { return h.input(gtx, &f) }
+	}
+	blank := func(gtx layout.Context, _ color.NRGBA) layout.Dimensions {
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
+	// Flat letters: neither ascenders nor descenders move the middle.
+	for name, draw := range map[string]layout.Widget{
+		"placeholder": input("EXAMPLE", ""),
+		"value":       input("EXAMPLE", "EXAMPLE"),
+		"cyrillic":    input("ПРИМЕР", "ПРИМЕР"),
+		"client":      h.row(new(widget.Clickable), "EXAMPLE", "", blank, blank, false),
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newField("Example", tt.hint, "", key.HintText)
-			f.SetText(tt.value)
+		t.Run(name, func(t *testing.T) {
 			var ops op.Ops
 			paint.Fill(&ops, asphalt)
-			dims := f.input(layout.Context{
-				Constraints: layout.Constraints{Max: image.Pt(320, 96)},
-				Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1}, Ops: &ops,
-			}, th)
+			dims := draw(layout.Context{
+				Constraints: layout.Constraints{Max: image.Pt(width, height)},
+				Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale}, Ops: &ops,
+			})
 			if err := w.Frame(&ops); err != nil {
 				t.Fatal(err)
 			}
-			img := image.NewRGBA(image.Rect(0, 0, 320, 96))
+			img := image.NewRGBA(image.Rect(0, 0, width, height))
 			if err := w.Screenshot(img); err != nil {
 				t.Fatal(err)
 			}
 			top, bottom := dims.Size.Y, -1
-			for y := 4; y < dims.Size.Y-4; y++ {
-				for x := 13; x < 190; x++ {
-					// No border or icon in this crop. Ignore antialiasing
-					// close to the fill color, and measure visible ink only.
-					if img.RGBAAt(x, y).R > surface.R+32 {
+			for y := 8; y < dims.Size.Y-8; y++ {
+				for x := 26; x < 380; x++ { // between the border and the paste icon
+					if img.RGBAAt(x, y).R > surface.R+40 {
 						top, bottom = min(top, y), max(bottom, y)
 					}
 				}
 			}
 			if bottom < top {
-				t.Fatal("the editor rendered no visible text")
+				t.Fatal("no visible text")
 			}
-			delta := float64(top+bottom+1-dims.Size.Y) / 2
-			if math.Abs(delta) > 2 {
-				t.Fatalf("visible text center is %.1f px from the input center", delta)
+			if off := float64(top+bottom+1-dims.Size.Y) / 2 / scale; math.Abs(off) > 1 {
+				t.Fatalf("text is %.1f dp off the center", off)
 			}
 		})
 	}
@@ -187,7 +142,7 @@ func TestDashboardFitsLandscape(t *testing.T) {
 	h, _ := newVPNHarness(t)
 	h.show(screenWelcome)
 	h.opts.ScanFile = cancelScan
-	h.lang = "ru"
+	h.setLanguage("ru")
 	for range 2 {
 		h.ops.Reset()
 		h.Layout(layout.Context{
@@ -197,7 +152,7 @@ func TestDashboardFitsLandscape(t *testing.T) {
 		h.router.Frame(&h.ops)
 	}
 	nodes := h.router.AppendSemantics(nil)
-	for _, name := range []string{"Открыть QR-код", "Новый VPN", "Настройки"} {
+	for _, name := range []string{"Открыть QR-код", "Серверы", "Настройки"} {
 		found := false
 		for _, node := range nodes {
 			if node.Desc.Class == semantic.Button && node.Desc.Label == name {
@@ -219,18 +174,22 @@ func TestPrimaryActionsFitCompactPhone(t *testing.T) {
 		screen screen
 		labels []string
 	}{
-		{screenWelcome, []string{"New VPN", "Import QR code", "Servers", "Help", "Settings"}},
-		{screenForm, []string{"Import QR code", "Paste into Domain (optional)", "Set up my server", "More options"}},
-		{screenOptions, []string{"Paste into User name", "Paste into SSH key (optional)", "VPN settings"}},
-		{screenImport, []string{"Paste a link", "Scan with camera", "Choose QR photo"}},
+		{screenWelcome, []string{"Import QR code", "Servers", "Settings"}},
+		{screenServers, []string{"Close", "Import QR code", "Set up my server"}},
+		{screenForm, []string{"Back", "Close", "Import QR code", "Paste into Domain (optional)", "Set up my server", "More options"}},
+		{screenOptions, []string{"Back", "Close", "Paste into User name", "Paste into SSH key (optional)", "VPN settings"}},
+		{screenImport, []string{"Close", "Paste a link", "Scan with camera", "Choose QR photo"}},
 	} {
 		h.opts.ScanFile, h.opts.ScanCamera = cancelScan, cancelScan
 		h.show(tt.screen)
+		if tt.screen == screenImport {
+			h.openImport(screenWelcome)
+		}
 		for range 2 {
 			h.ops.Reset()
 			h.Layout(layout.Context{
 				Ops: &h.ops, Source: h.router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
-				Constraints: layout.Exact(image.Pt(360, 600)),
+				Now: time.Now().Add(time.Second), Constraints: layout.Exact(image.Pt(360, 600)),
 			}, layout.Inset{Top: 24, Bottom: 24})
 			h.router.Frame(&h.ops)
 		}
@@ -263,13 +222,25 @@ func TestWelcomeOffersSeparatePaths(t *testing.T) {
 	if h.router.ClipboardRequested() || h.CanGoBack() {
 		t.Fatal("the welcome screen read the clipboard or claimed a previous screen")
 	}
+	h.servers.Click()
+	h.frame()
 	h.newServer.Click()
 	h.frame()
 	if h.screen != screenForm {
 		t.Fatal("the setup choice did not open the installer")
 	}
-	h.Back()
+	h.back.Click()
 	h.frame()
+	if h.screen != screenServers {
+		t.Fatal("Back did not return to the previous page")
+	}
+	h.newServer.Click()
+	h.frame()
+	h.dismiss.Click()
+	h.frame()
+	if h.screen != screenWelcome {
+		t.Fatal("Close did not leave the whole panel")
+	}
 	h.existingServer.Click()
 	h.frame()
 	if h.screen != screenImport {

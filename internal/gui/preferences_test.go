@@ -5,9 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"gioui.org/text"
-	"golang.org/x/image/math/fixed"
 )
 
 func TestPreferencesFollowDeviceAndPersistOverrides(t *testing.T) {
@@ -20,7 +17,7 @@ func TestPreferencesFollowDeviceAndPersistOverrides(t *testing.T) {
 	}
 	h.show(screenPreferences)
 	h.frame()
-	h.languageChoices[1].Click()
+	h.languageChoices[languageIndex("en")].Click()
 	h.themeChoices[1].Click()
 	h.frame()
 	a, err := New(nil, h.opts)
@@ -33,7 +30,7 @@ func TestPreferencesFollowDeviceAndPersistOverrides(t *testing.T) {
 	a.show(screenPreferences)
 	h.App = a
 	h.frame()
-	h.languageChoices[0].Click()
+	h.deviceLanguage.Click()
 	h.frame()
 	if h.tr("New VPN") != "Новый VPN" {
 		t.Fatal("automatic did not return to the device language")
@@ -46,7 +43,7 @@ func TestPreferencesReadFallbackAndFailedWrite(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Repeat("x", maxPrefSize+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(nil, Options{PreferencesPath: path, Language: "fr-FR"})
+	a, err := New(nil, Options{PreferencesPath: path, Language: "xx-XX"})
 	if err != nil || !a.prefErr || a.lang != "en" || a.Background() != darkColors.bg {
 		t.Fatalf("invalid preferences did not fall back: %v", err)
 	}
@@ -58,25 +55,5 @@ func TestPreferencesReadFallbackAndFailedWrite(t *testing.T) {
 	h.frame()
 	if !h.prefErr || h.Background() != lightColors.bg {
 		t.Fatal("failed persistence should still apply the preference and show a warning")
-	}
-}
-
-func TestCyrillicFontCoverage(t *testing.T) {
-	th, err := newTheme()
-	if err != nil {
-		t.Fatal(err)
-	}
-	const alphabet = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
-	ids := make(map[text.GlyphID]rune)
-	for _, r := range alphabet {
-		th.Shaper.LayoutString(text.Parameters{Font: title(th, string(r)).Font, PxPerEm: fixed.I(24), MaxWidth: 500}, string(r))
-		glyph, ok := th.Shaper.NextGlyph()
-		if !ok || glyph.Bounds.Max.X <= glyph.Bounds.Min.X {
-			t.Fatalf("missing Cyrillic glyph %q: %+v", r, glyph)
-		}
-		if other, duplicated := ids[glyph.ID]; duplicated && !strings.EqualFold(string(r), string(other)) {
-			t.Fatalf("Cyrillic %q and %q use the same glyph", r, other)
-		}
-		ids[glyph.ID] = r
 	}
 }

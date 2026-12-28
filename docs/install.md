@@ -16,12 +16,8 @@ starts the tunnel, checks HTTPS and shows you the link. Already serving websites
 ## The app
 
 If you already have a code or link, [import it](clients.md) instead of filling in this form.
-To create a server, select **New VPN**. Import is also available here. A QR code is a
+To create a server, open the server stack at the top left, then press the cloud upload icon. The QR symbol opens the scanner. A QR code is a
 connection profile, **not** an administrator password: importing one skips setup entirely.
-
-| 1. Fill in | 2. Confirm | 3. Wait | 4. Scan |
-|:---:|:---:|:---:|:---:|
-| <img src="images/screens/form-phone.png" alt="Form" width="200"> | <img src="images/screens/confirm-phone.png" alt="Is this your server?" width="200"> | <img src="images/screens/work-phone.png" alt="Progress" width="200"> | <img src="images/screens/done-phone.png" alt="QR code" width="200"> |
 
 | Field | What to enter |
 |---|---|
@@ -29,8 +25,10 @@ connection profile, **not** an administrator password: importing one skips setup
 | Password | The password of the server. On a computer, leave it empty if you use an SSH key |
 | Domain | Your own name, such as `vpn.example.com`, or nothing |
 
-**Is this your server?** appears once for every new server. If the hosting provider shows a
-fingerprint, compare it. After that, the app refuses to talk to any other machine that pretends to be yours.
+Use the sliders for the SSH user, private key and advanced settings. Press cloud upload
+to begin. Compare the SSH fingerprint with your provider's value before approving the
+first connection. After that, the app refuses to talk to a machine with a different key.
+The progress ring tracks setup; the center cross cancels it. Keep the final QR code private.
 
 ### First start
 

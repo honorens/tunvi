@@ -1,4 +1,6 @@
 // Hosts the Go app. Gio's own launcher predates the scene life cycle that iOS requires.
+#import "../../cmd/tunvi-app/TunviCamera.h"
+
 @import UIKit;
 
 // Implemented by Gio (gioui.org/app/framework_ios.h).
@@ -32,6 +34,19 @@
 	self.window.rootViewController = [[RootViewController alloc] initWithNibName:nil bundle:nil];
 	[self.window makeKeyAndVisible];
 }
+
+- (void)windowScene:(UIWindowScene *)windowScene
+	didUpdateCoordinateSpace:(id<UICoordinateSpace>)previousCoordinateSpace
+	interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation
+	traitCollection:(UITraitCollection *)previousTraitCollection {
+	TunviCameraSceneUpdated(windowScene);
+}
+
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+- (void)windowScene:(UIWindowScene *)windowScene didUpdateEffectiveGeometry:(UIWindowSceneGeometry *)previousEffectiveGeometry API_AVAILABLE(ios(26.0)) {
+	TunviCameraSceneUpdated(windowScene);
+}
+#endif
 @end
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>

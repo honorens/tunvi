@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
+	"time"
 
-	"gioui.org/font"
+	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
@@ -13,205 +15,272 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-const corner = unit.Dp(10)
+const corner = unit.Dp(16)
 
-func gap(dp unit.Dp) layout.Widget { return layout.Spacer{Height: dp, Width: dp}.Layout }
+var (
+	backGlyph        = vectorGlyph(icons.NavigationArrowBack)
+	checkGlyph       = vectorGlyph(icons.NavigationCheck)
+	cloudGlyph       = vectorGlyph(icons.FileCloudUpload)
+	copyGlyph        = vectorGlyph(icons.ContentContentCopy)
+	deleteGlyph      = vectorGlyph(icons.ActionDelete)
+	detailsGlyph     = vectorGlyph(icons.ActionCode)
+	downloadGlyph    = vectorGlyph(icons.FileFileDownload)
+	fingerprintGlyph = vectorGlyph(icons.ActionFingerprint)
+	globeGlyph       = vectorGlyph(icons.ActionLanguage)
+	keyGlyph         = vectorGlyph(icons.CommunicationVPNKey)
+	personGlyph      = vectorGlyph(icons.SocialPersonOutline)
+	tuneGlyph        = vectorGlyph(icons.ImageTune)
+)
 
 func rounded(gtx layout.Context, size image.Point, radius unit.Dp, c color.NRGBA) {
 	paint.FillShape(gtx.Ops, c, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(radius)).Op(gtx.Ops))
 }
 
 func border(gtx layout.Context, size image.Point, inset, radius, width unit.Dp, c color.NRGBA) {
-	d := gtx.Dp(inset)
-	r := image.Rectangle{Min: image.Pt(d, d), Max: size.Sub(image.Pt(d, d))}
-	shape := clip.UniformRRect(r, gtx.Dp(radius))
-	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: shape.Path(gtx.Ops), Width: float32(gtx.Dp(width))}.Op())
+	line := float32(max(1, gtx.Dp(width)))
+	edge := float32(gtx.Dp(inset)) - line/2
+	r, to := float32(gtx.Dp(radius))+line/2, layout.FPt(size)
+	frame(gtx, f32.Pt(edge, edge), to.Sub(f32.Pt(edge, edge)), f32.Pt(r, r), line, c)
 }
 
-// panel puts w on a rounded background with the inner line of a road sign.
-func panel(gtx layout.Context, fill, line color.NRGBA, inset unit.Dp, w layout.Widget) layout.Dimensions {
-	return layout.Background{}.Layout(gtx,
-		func(gtx layout.Context) layout.Dimensions {
-			size := gtx.Constraints.Min
-			rounded(gtx, size, corner, fill)
-			border(gtx, size, 4, corner-3, 1.5, line)
-			return layout.Dimensions{Size: size}
-		},
-		func(gtx layout.Context) layout.Dimensions { return layout.UniformInset(inset).Layout(gtx, w) },
-	)
+// ring is a circle or ellipse around the origin with the line centered on radius.
+func ring(gtx layout.Context, radius f32.Point, width float32, c color.NRGBA) {
+	outer := radius.Add(f32.Pt(width/2, width/2))
+	frame(gtx, outer.Mul(-1), outer, outer, width, c)
 }
 
-// signButton is the main action: a road sign to press.
-func signButton(gtx layout.Context, th *material.Theme, click *widget.Clickable, name string) layout.Dimensions {
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(name).Add(gtx.Ops)
-		pointer.CursorPointer.Add(gtx.Ops)
-		p := colors(th)
-		fill := p.accent
-		switch {
-		case click.Pressed():
-			fill = mix(p.accent, p.onAccent, 0.12)
-		case click.Hovered(), gtx.Focused(click):
-			fill = mix(p.accent, white, 0.3)
+// frame fills the space between a rounded rectangle and the same one inset by
+// width. Unlike a stroke it needs no flattening, which Gio repeats on the
+// processor for every frame.
+func frame(gtx layout.Context, from, to, radius f32.Point, width float32, c color.NRGBA) {
+	size := to.Sub(from)
+	if size.X <= 0 || size.Y <= 0 {
+		return
+	}
+	radius = f32.Pt(min(radius.X, size.X/2), min(radius.Y, size.Y/2))
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	addRounded(&p, from, to, radius, false)
+	if 2*width < min(size.X, size.Y) {
+		w := f32.Pt(width, width)
+		addRounded(&p, from.Add(w), to.Sub(w), f32.Pt(max(0, radius.X-width), max(0, radius.Y-width)), true)
+	}
+	paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
+}
+
+// addRounded adds a closed contour. A reversed one cuts a hole.
+func addRounded(p *clip.Path, a, b, r f32.Point, reverse bool) {
+	const round = .5522848 // a cubic with these control points is nearly circular
+	k := f32.Pt(r.X*(1-round), r.Y*(1-round))
+	// Per corner: where the curve starts and ends, with the control points between.
+	corners := [4][4]f32.Point{
+		{f32.Pt(a.X, a.Y+r.Y), f32.Pt(a.X, a.Y+k.Y), f32.Pt(a.X+k.X, a.Y), f32.Pt(a.X+r.X, a.Y)},
+		{f32.Pt(b.X-r.X, a.Y), f32.Pt(b.X-k.X, a.Y), f32.Pt(b.X, a.Y+k.Y), f32.Pt(b.X, a.Y+r.Y)},
+		{f32.Pt(b.X, b.Y-r.Y), f32.Pt(b.X, b.Y-k.Y), f32.Pt(b.X-k.X, b.Y), f32.Pt(b.X-r.X, b.Y)},
+		{f32.Pt(a.X+r.X, b.Y), f32.Pt(a.X+k.X, b.Y), f32.Pt(a.X, b.Y-k.Y), f32.Pt(a.X, b.Y-r.Y)},
+	}
+	if reverse {
+		slices.Reverse(corners[:])
+		for i := range corners {
+			slices.Reverse(corners[i][:])
 		}
-		return panel(gtx, fill, alpha(p.onAccent, 0xc0), 17, func(gtx layout.Context) layout.Dimensions {
-			l := label(th, 18, name)
-			l.Color, l.Font.Weight, l.Alignment = p.onAccent, font.ExtraBold, text.Middle
-			return optical(gtx, l.Layout)
-		})
-	})
+	}
+	p.MoveTo(corners[0][0])
+	for _, c := range corners {
+		p.LineTo(c[0])
+		p.CubeTo(c[1], c[2], c[3])
+	}
+	p.Close()
 }
 
-// optical centers a line of Overpass, whose letters sit high in their line.
-func optical(gtx layout.Context, w layout.Widget) layout.Dimensions {
-	defer op.Offset(image.Pt(0, gtx.Dp(2))).Push(gtx.Ops).Pop()
-	return w(gtx)
+func icon(glyph inputGlyph, ink color.NRGBA, side unit.Dp) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		n := min(gtx.Dp(side), gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
+		gtx.Constraints = layout.Exact(image.Pt(n, n))
+		return glyph(gtx, ink)
+	}
 }
 
-// textButton is a secondary action.
-func textButton(gtx layout.Context, th *material.Theme, click *widget.Clickable, label string) layout.Dimensions {
-	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+func glyphAt(gtx layout.Context, at image.Point, size int, glyph inputGlyph, ink color.NRGBA) {
+	if size < 1 {
+		return
+	}
+	defer op.Offset(at.Sub(image.Pt(size/2, size/2))).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(image.Pt(size, size))
+	glyph(gtx, ink)
+}
+
+type control struct {
+	click    *widget.Clickable
+	name     string
+	glyph    inputGlyph
+	text     bool // shows the name next to the icon, not only while hovering
+	primary  bool
+	selected bool
+	danger   bool
+}
+
+func (a *App) controls(items ...control) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		children := make([]layout.FlexChild, 0, len(items))
+		for _, item := range items {
+			children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return a.button(gtx, item, gtx.Dp(56), false)
+			}))
+		}
+		return layout.Flex{Gap: gtx.Dp(10)}.Layout(gtx, children...)
+	}
+}
+
+func (a *App) button(gtx layout.Context, item control, height int, round bool) layout.Dimensions {
+	size := image.Pt(gtx.Constraints.Max.X, height)
+	if round {
+		size.X = height
+	}
+	gtx.Constraints = layout.Exact(size)
+	p := colors(a.theme)
+	render := func(gtx layout.Context) layout.Dimensions {
 		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(label).Add(gtx.Ops)
-		pointer.CursorPointer.Add(gtx.Ops)
-		return layout.Inset{Top: 13, Bottom: 13}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			l := strong(th, label)
-			p := colors(th)
-			l.Color = p.accentInk
-			if click.Hovered() || gtx.Focused(click) {
-				l.Color = mix(p.accentInk, p.ink, 0.35)
+		semantic.LabelOp(a.tr(item.name)).Add(gtx.Ops)
+		semantic.SelectedOp(item.selected).Add(gtx.Ops)
+		fill, ink, line := p.surface, p.ink, p.outline
+		if round {
+			fill, line = alpha(p.bg, 208), alpha(p.ink, 60)
+		}
+		if item.selected {
+			fill, ink, line = mix(p.surface, p.accent, .14), p.accentInk, p.accentInk
+		}
+		if item.primary {
+			fill, ink, line = p.accent, p.onAccent, p.accent
+		}
+		if item.danger {
+			ink, line = p.danger, p.danger
+			fill = mix(p.surface, p.danger, .10)
+		}
+		if item.click != nil && gtx.Enabled() {
+			pointer.CursorPointer.Add(gtx.Ops)
+			a.tooltip.hover(gtx, item.click, a.tr(item.name))
+			switch {
+			case item.click.Pressed():
+				fill, line = mix(fill, ink, .16), ink
+			case item.click.Hovered() || gtx.Focused(item.click):
+				line, fill = p.ink, mix(fill, ink, .08)
 			}
-			return l.Layout(gtx)
-		})
-	})
-}
-
-// linkCard leads out of the app, to a download.
-func linkCard(gtx layout.Context, th *material.Theme, click *widget.Clickable, name, detail, download string) layout.Dimensions {
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(name).Add(gtx.Ops)
-		semantic.DescriptionOp(detail).Add(gtx.Ops)
-		pointer.CursorPointer.Add(gtx.Ops)
-		p := colors(th)
-		line := p.outline
-		if click.Hovered() || gtx.Focused(click) {
-			line = p.accentInk
 		}
-		return layout.Background{}.Layout(gtx,
-			func(gtx layout.Context) layout.Dimensions {
-				rounded(gtx, gtx.Constraints.Min, corner, p.surface)
-				border(gtx, gtx.Constraints.Min, 0, corner, 1.5, line)
-				return layout.Dimensions{Size: gtx.Constraints.Min}
-			},
-			func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: 14, Bottom: 12, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					l := strong(th, download)
-					l.Color = p.accentInk
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(strong(th, name).Layout),
-						layout.Rigid(hint(th, detail).Layout),
-						layout.Rigid(gap(4)),
-						layout.Rigid(l.Layout),
-					)
-				})
-			},
-		)
+		radius := corner
+		if round {
+			radius = gtx.Metric.PxToDp(height / 2)
+		}
+		rounded(gtx, size, radius, fill)
+		border(gtx, size, 1, radius-1, 1, line)
+		n := min(gtx.Dp(24), size.X/2, height/2)
+		if item.click != nil && !a.prefs.ReducedMotion {
+			// Compress on contact, then spring back even when the pointer
+			// was released between frames.
+			if history := item.click.History(); len(history) > 0 {
+				last := history[len(history)-1]
+				elapsed := gtx.Now.Sub(last.Start)
+				if !last.Cancelled && elapsed < 200*time.Millisecond {
+					t := max(0, float32(elapsed)/float32(200*time.Millisecond))
+					n -= int(float32(n) * .16 * 4 * t * (1 - t))
+					gtx.Execute(op.InvalidateCmd{})
+				}
+			}
+		}
+		if item.text {
+			a.captioned(gtx, item, n, ink)
+		} else {
+			glyphAt(gtx, size.Div(2), n, item.glyph, ink)
+		}
+		return layout.Dimensions{Size: size}
+	}
+	if item.click == nil {
+		return render(gtx)
+	}
+	return item.click.Layout(gtx, render)
+}
+
+// captioned centers the icon together with its name.
+func (a *App) captioned(gtx layout.Context, item control, side int, ink color.NRGBA) {
+	size := gtx.Constraints.Max
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(10)}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				glyphAt(gtx, image.Pt(side/2, side/2), side, item.glyph, ink)
+				return layout.Dimensions{Size: image.Pt(side, side)}
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.X = max(0, size.X-side-gtx.Dp(34))
+				l := strong(a.theme, a.tr(item.name))
+				l.Color, l.MaxLines = ink, 1
+				return l.Layout(gtx)
+			}))
 	})
 }
 
-// field is a labelled text input.
+func (a *App) box(gtx layout.Context, c color.NRGBA, w layout.Widget) layout.Dimensions {
+	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		rounded(gtx, gtx.Constraints.Min, corner, c)
+		return layout.Dimensions{Size: gtx.Constraints.Min}
+	}, func(gtx layout.Context) layout.Dimensions {
+		return layout.UniformInset(16).Layout(gtx, w)
+	})
+}
+
+// A row is one keyboard and screen-reader target, even with two icons.
+func (a *App) row(click *widget.Clickable, name, description string, left, right inputGlyph, selected bool) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		if click == nil {
+			gtx = gtx.Disabled()
+		}
+		render := func(gtx layout.Context) layout.Dimensions {
+			p := colors(a.theme)
+			fill, ink := p.surface, p.muted
+			if selected {
+				fill, ink = mix(fill, p.accent, .13), p.accentInk
+			}
+			if click != nil {
+				semantic.Button.Add(gtx.Ops)
+				pointer.CursorPointer.Add(gtx.Ops)
+				if click.Hovered() || click.Pressed() || gtx.Focused(click) {
+					fill = mix(fill, p.ink, .1)
+				}
+			}
+			semantic.LabelOp(name).Add(gtx.Ops)
+			semantic.DescriptionOp(description).Add(gtx.Ops)
+			semantic.SelectedOp(selected).Add(gtx.Ops)
+			return a.box(gtx, fill, func(gtx layout.Context) layout.Dimensions {
+				l := strong(a.theme, name)
+				l.MaxLines = 2
+				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(12)}.Layout(gtx,
+					layout.Rigid(icon(left, ink, 24)),
+					layout.Flexed(1, l.Layout),
+					layout.Rigid(icon(right, ink, 22)),
+				)
+			})
+		}
+		if click == nil {
+			return render(gtx)
+		}
+		return click.Layout(gtx, render)
+	}
+}
+
 type field struct {
 	widget.Editor
 	label, placeholder, help string
 	problem                  string
 	mono                     bool
+	glyph                    inputGlyph
 	paste                    widget.Clickable
 	pasteLimit               int
 	pasteTag                 *pasteRequest
-}
-
-func (f *field) Layout(gtx layout.Context, th *material.Theme, tr func(string) string) layout.Dimensions {
-	label := tr(f.label)
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(strong(th, label).Layout),
-		layout.Rigid(gap(6)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return f.inputWithLabels(gtx, th, label, tr(f.placeholder), tr("Paste into %s"))
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			l := hint(th, tr(f.help))
-			if f.problem != "" {
-				l = hint(th, tr(f.problem))
-				l.Color = colors(th).danger
-			}
-			if l.Text == "" {
-				return layout.Dimensions{}
-			}
-			return layout.Inset{Top: 6}.Layout(gtx, l.Layout)
-		}),
-	)
-}
-
-func (f *field) input(gtx layout.Context, th *material.Theme) layout.Dimensions {
-	return f.inputWithLabels(gtx, th, f.label, f.placeholder, "Paste into %s")
-}
-
-func (f *field) inputWithLabels(gtx layout.Context, th *material.Theme, label, placeholder, pasteLabel string) layout.Dimensions {
-	p := colors(th)
-	line, width := p.outline, unit.Dp(1)
-	if gtx.Focused(&f.Editor) {
-		line, width = p.accentInk, 2
-	}
-	if f.problem != "" {
-		line = p.danger
-	}
-	return layout.Background{}.Layout(gtx,
-		func(gtx layout.Context) layout.Dimensions {
-			size := gtx.Constraints.Min
-			rounded(gtx, size, corner, p.surface)
-			border(gtx, size, 0, corner, width, line)
-			return layout.Dimensions{Size: size}
-		},
-		func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			parts := []layout.FlexChild{
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					// Overpass's ink sits above the middle of its line box.
-					// Offset the whole editor, not just the hint, so the text
-					// and caret don't jump after entering the first character.
-					return layout.Inset{Top: 12, Bottom: 6, Left: 14, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						if !f.SingleLine {
-							gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(86))
-						}
-						e := material.Editor(th, &f.Editor, placeholder)
-						e.TextSize, e.HintColor, e.SelectionColor = 17, p.muted, alpha(p.accent, 0x60)
-						if f.mono {
-							e.TextSize, e.Font.Typeface = 13, mono
-						} else if hasCyrillic(label) {
-							e.Font.Typeface = cyrillic
-						}
-						return e.Layout(gtx)
-					})
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return inputIcon(gtx, th, &f.paste, fmt.Sprintf(pasteLabel, label), pasteGlyph)
-				}),
-			}
-			// Both real editor text and the hint use the same centered slot.
-			// The row can grow for larger accessibility fonts or multiline keys.
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, parts...)
-		},
-	)
 }
 
 func newField(label, placeholder, help string, kind key.InputHint) field {
@@ -221,93 +290,71 @@ func newField(label, placeholder, help string, kind key.InputHint) field {
 	}
 }
 
-// option is a switch with an explanation; the whole row can be pressed.
-func option(gtx layout.Context, th *material.Theme, state *widget.Bool, label, help string) layout.Dimensions {
-	return state.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Switch.Add(gtx.Ops)
-		semantic.LabelOp(label).Add(gtx.Ops)
-		semantic.DescriptionOp(help).Add(gtx.Ops)
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(strong(th, label).Layout),
-					layout.Rigid(hint(th, help).Layout),
-				)
-			}),
-			layout.Rigid(gap(16)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				size := image.Pt(gtx.Dp(48), gtx.Dp(28))
-				p := colors(th)
-				track, knob, x := p.outline, p.surface, gtx.Dp(4)
-				if state.Value {
-					track, knob, x = p.accent, p.onAccent, size.X-gtx.Dp(24)
-				}
-				rounded(gtx, size, 14, track)
-				if gtx.Focused(state) {
-					border(gtx, size, 0, 14, 2, p.ink)
-				}
-				defer op.Offset(image.Pt(x, gtx.Dp(4))).Push(gtx.Ops).Pop()
-				rounded(gtx, image.Pt(gtx.Dp(20), gtx.Dp(20)), 10, knob)
-				return layout.Dimensions{Size: size}
-			}),
-		)
-	})
+func (a *App) field(gtx layout.Context, f *field) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			semantic.DescriptionOp(a.tr(f.help)).Add(gtx.Ops)
+			return a.input(gtx, f)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if f.problem == "" {
+				return layout.Dimensions{}
+			}
+			l := hint(a.theme, a.tr(f.problem))
+			l.Color = colors(a.theme).danger
+			return layout.Inset{Top: 6, Left: 12, Right: 12}.Layout(gtx, l.Layout)
+		}),
+	)
 }
 
-// notice shows a problem with its solution.
-func notice(gtx layout.Context, th *material.Theme, c color.NRGBA, heading, advice string) layout.Dimensions {
-	p := colors(th)
-	return panel(gtx, mix(p.surface, c, 0.12), alpha(c, 0xb0), 18, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := strong(th, heading)
-				l.Color = c
-				return l.Layout(gtx)
-			}),
-			layout.Rigid(gap(4)),
-			layout.Rigid(body(th, advice).Layout),
-		)
-	})
-}
-
-// lamp is the state of one step.
-type lamp int
-
-const (
-	lampOff lamp = iota
-	lampOn
-	lampDone
-	lampFailed
-)
-
-func stepRow(gtx layout.Context, th *material.Theme, state lamp, label, detail string) layout.Dimensions {
-	return layout.Inset{Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				size := image.Pt(gtx.Dp(30), gtx.Dp(14))
-				p := colors(th)
-				c := map[lamp]color.NRGBA{lampOff: p.outline, lampOn: p.accentInk, lampDone: p.successInk, lampFailed: p.danger}[state]
-				if state == lampOn {
-					glow := image.Rectangle{Max: size}.Inset(-gtx.Dp(4))
-					paint.FillShape(gtx.Ops, alpha(c, 0x38), clip.UniformRRect(glow, glow.Dy()/2).Op(gtx.Ops))
-				}
-				rounded(gtx, size, 7, c)
-				return layout.Dimensions{Size: size}
-			}),
-			layout.Rigid(gap(16)),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				l := body(th, label)
-				switch state {
-				case lampOff:
-					l.Color = colors(th).muted
-				case lampOn, lampFailed:
-					l.Font.Weight = font.Bold
-				}
-				return optical(gtx, l.Layout)
-			}),
-			layout.Rigid(hint(th, detail).Layout),
-		)
-	})
+func (a *App) input(gtx layout.Context, f *field) layout.Dimensions {
+	p := colors(a.theme)
+	line, width := p.outline, unit.Dp(1)
+	if gtx.Focused(&f.Editor) {
+		line, width = p.accentInk, 2
+	}
+	if f.problem != "" {
+		line = p.danger
+	}
+	name := a.tr(f.label)
+	return layout.Background{}.Layout(gtx,
+		func(gtx layout.Context) layout.Dimensions {
+			size := gtx.Constraints.Min
+			rounded(gtx, size, corner, p.surface)
+			border(gtx, size, 1, corner-1, width, line)
+			return layout.Dimensions{Size: size}
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, min(gtx.Dp(56), gtx.Constraints.Max.Y))
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if f.glyph == nil {
+						return layout.Dimensions{Size: image.Pt(gtx.Dp(16), 0)}
+					}
+					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(48), gtx.Dp(48)))
+					return layout.Center.Layout(gtx, icon(f.glyph, p.muted, 21))
+				}),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					// The editor takes its natural height and the row centers it.
+					// A minimum height would leave the text at the top of the box.
+					gtx.Constraints.Min.Y = 0
+					return layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						semantic.LabelOp(name).Add(gtx.Ops)
+						e := material.Editor(a.theme, &f.Editor, a.tr(f.placeholder))
+						e.TextSize, e.HintColor, e.SelectionColor = 17, p.muted, alpha(p.accent, 0x60)
+						if f.mono {
+							e.TextSize, e.Font.Typeface = 14, overpassMono+", "+e.Font.Typeface
+						}
+						if !f.SingleLine {
+							gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Sp(88))
+						}
+						return e.Layout(gtx)
+					})
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.iconButton(gtx, &f.paste, fmt.Sprintf(a.tr("Paste into %s"), name), "Paste", pasteGlyph)
+				}),
+			)
+		},
+	)
 }

@@ -30,9 +30,9 @@ before distributing a signed build.
 
 ## Connecting
 
-On the completed setup screen, **Connect on this device** uses the link just
-issued by the installer. For a server set up elsewhere, import the QR or
-paste the link, then choose **Connect**. Importing does not run SSH or start a VPN.
+On the completed setup screen, the power icon uses the link just issued by
+the installer. For a server set up elsewhere, press the QR symbol, scan a code or
+paste the link, then press power. Importing does not run SSH or start a VPN.
 Treat the source link and QR as credentials.
 
 Only strict routing is available in the preview. TCP, UDP and DNS are intended

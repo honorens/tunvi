@@ -19,19 +19,20 @@ unless `-PandroidDebugSigning=true` is supplied. `-PversionName` and
 `-PversionCode` set metadata. `-PcompileSdk=37.2` selects a locally installed
 newer SDK without changing the target.
 
-`org.gioui.TunviActivity` hosts `GioView` and forwards Android lifecycle and
-activity results. The static JNI-facing methods in `app.tunvi.AndroidHost` use
-the registered Activity for user-triggered VPN consent and the document picker.
-Saved profiles use AndroidKeyStore; they are not loaded by the service and never
+`org.gioui.TunviActivity` hosts `GioView` and forwards Android lifecycle,
+activity results, and permission results. The static JNI-facing methods in
+`app.tunvi.AndroidHost` use the registered Activity for user-triggered VPN
+consent and the document picker.
+The server list is encrypted with an AndroidKeyStore key; it is not loaded by the service and never
 cause automatic connection. The system file picker accepts bounded UTF-8 text
-and QR images, including photos.
-Camera import delegates a photo to the system camera using a temporary private
-file and decodes it with ZXing; the app does not hold camera permission. The UI
-polls `takeImportedProfile(request)` for that import's UTF-8 result. Cancellation
-or timeout invalidates the request, revokes any camera URI grants, and discards
-the temporary capture. An imported link still needs Go profile validation;
-scanning does not save a profile or start the VPN. Non-strict routing is not
-implemented.
+and QR images, including photos; Go polls `takeImportedProfile(request)` for
+the result. The live viewfinder uses Camera2 after checking `CAMERA` permission;
+only an explicit permission request can show the Android prompt. It prefers a
+rear camera, passes upright grayscale frames to Gio at about 10 fps, and decodes
+QR codes in Go. Frames stay in memory; no external camera UI or photo file is
+used. Capture releases the camera on pause or cancellation and resumes on the
+same Activity only while the scan is still active. An imported or scanned link
+still needs Go profile validation; scanning does not start the VPN. Non-strict routing is not implemented.
 
 `app.tunvi.TunviVpnService` owns the tunnel in `:vpn`. Its private provider
 coordinates consent, handoff, cancellation and status independently of the UI

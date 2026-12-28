@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Shared Developer ID provisioning checks. Callers create and clean $tmp.
+# Shared macOS packaging helpers. Developer ID callers create and clean $tmp.
 
 fail() { printf 'Tunvi macOS package: %s\n' "$*" >&2; exit 1; }
 
 check_versions() {
     [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $2 =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] ||
         fail 'Expected a three-component short version and a one- to three-component build version.'
+}
+
+set_camera_usage() {
+    plutil -replace NSCameraUsageDescription -string \
+        'Scan a Tunvi server QR code with the camera. Tunvi does not save camera images.' "$1"
 }
 
 profile_get() { /usr/libexec/PlistBuddy -c "Print :$1" "$decoded_profile" 2>/dev/null; }

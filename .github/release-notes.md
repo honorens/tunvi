@@ -9,9 +9,9 @@
 ARM computers: choose the file that ends with `arm64`. First start and all other ways to install:
 [docs/install.md](https://github.com/honorens/tunvi/blob/main/docs/install.md)
 
-The home screen now starts with QR import. Choose a saved picture from a chat or
-scan a code with your phone. **New VPN** is for setting up a server. Profiles,
-language and appearance are behind the toolbar icons.
+The home screen starts with QR import. The server list is saved, encrypted, and on
+computers Tunvi stays in the menu bar or notification area, where you can switch servers.
+It speaks 20 languages.
 
 Android includes a preview of the built-in VPN. On desktop, portable packages work with
 [external clients](https://github.com/honorens/tunvi/blob/main/docs/clients.md)

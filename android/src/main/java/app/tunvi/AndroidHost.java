@@ -5,7 +5,6 @@ import static app.tunvi.VpnStatus.*;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Application;
-import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -15,12 +14,8 @@ import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.MediaStore;
-
-import androidx.core.content.FileProvider;
 
 import java.io.File;
-import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -56,14 +51,15 @@ public final class AndroidHost {
     public static void attach(Activity host) {
         Activity previous = activity.get();
         if (previous != null && previous != host) detach(previous);
-        // Any capture surviving UI process death no longer has a recipient.
-        if (context == null) pruneCaptures(new File(host.getCacheDir(), "qr-capture"));
+        // Remove any photo left by an older release's external camera flow.
+        if (context == null) pruneLegacyCaptures(new File(host.getCacheDir(), "qr-capture"));
         context = host.getApplication();
         activity = new WeakReference<>(host);
     }
 
     public static void detach(Activity host) {
         if (host != activity.get()) return;
+        CameraPreview.detached(host);
         if (consent != null) VpnControl.request(context, VpnControl.ABANDON, consent.token);
         consent = null;
         PendingImport input = IMPORT.get();
@@ -77,11 +73,35 @@ public final class AndroidHost {
     public static void resumed(Activity host) {
         if (host != activity.get()) return;
         visible = true;
+        CameraPreview.resumed(host);
         submitApprovedConsent();
     }
 
     public static void paused(Activity host) {
-        if (host == activity.get()) visible = false;
+        if (host == activity.get()) {
+            visible = false;
+            CameraPreview.paused();
+        }
+    }
+
+    public static void permissionsResult(Activity host, int request) {
+        if (host == activity.get()) CameraPreview.permissionsResult(host, request);
+    }
+
+    public static CameraPreview.Stream startCamera(int request) {
+        CameraPreview.Stream stream = new CameraPreview.Stream();
+        MAIN.post(() -> CameraPreview.begin(activity.get(), stream, request != 0));
+        return stream;
+    }
+
+    public static byte[] takeCameraFrame(CameraPreview.Stream stream) {
+        return stream.takeFrame();
+    }
+
+    public static int stopCamera(CameraPreview.Stream stream) {
+        stream.canceled = true;
+        MAIN.post(() -> CameraPreview.end(stream));
+        return OK;
     }
 
     /** Snapshot is State << 8 | Code. Connected always has a verified probe. */
@@ -160,17 +180,14 @@ public final class AndroidHost {
                 return;
             }
             Uri document = data == null ? null : data.getData();
-            if (input.capture == null && (document == null || !"content".equals(document.getScheme()))) {
+            if (document == null || !"content".equals(document.getScheme())) {
                 completeImport(input, ProfileImport.FAILED);
                 return;
             }
-            revokeCapture(input);
             Context ctx = context;
             try {
                 input.work = FILES.submit(() -> {
-                    String candidate = input.capture != null
-                            ? ProfileImport.capture(ctx, input.capture, input.cancellation)
-                            : ProfileImport.document(ctx, document, input.cancellation);
+                    String candidate = ProfileImport.document(ctx, document, input.cancellation);
                     MAIN.post(() -> completeImport(input, candidate));
                 });
             } catch (RejectedExecutionException ignored) {
@@ -213,75 +230,39 @@ public final class AndroidHost {
         return OK;
     }
 
-    public static byte[] loadProfile() {
+    /** Null: the storage does not work. Empty: nothing is saved. */
+    public static byte[] loadServers() {
         Context ctx = context;
-        String link = ctx == null ? null : ProfileStore.load(ctx);
-        return link == null ? null : link.getBytes(StandardCharsets.UTF_8);
+        return ctx == null ? null : ServerStore.load(ctx);
     }
 
     public static byte[] languageTag() {
         return Locale.getDefault().toLanguageTag().getBytes(StandardCharsets.UTF_8);
     }
 
-    public static int saveProfile(String link) {
+    public static int saveServers(String servers) {
         Context ctx = context;
-        if (ctx == null) return UNAVAILABLE;
-        return ProfileStore.save(ctx, link);
-    }
-
-    public static int deleteProfile() {
-        Context ctx = context;
-        return ctx == null ? UNAVAILABLE : ProfileStore.delete(ctx);
+        return ctx == null ? UNAVAILABLE : ServerStore.save(ctx, servers);
     }
 
     /** Opens the system photo/document picker. Returns a request ID or negative vpn.Code. */
     public static int importFile() {
-        return startImport(false);
-    }
-
-    /** Delegates one photo to the system camera. Tunvi itself does not have camera permission. */
-    public static int scanCamera() {
-        return startImport(true);
-    }
-
-    private static int startImport(boolean camera) {
         return onMain(() -> {
             Activity owner = activity.get();
             if (owner == null || !visible || owner.isFinishing()) return -UNAVAILABLE;
             if (IMPORT.get() != null) return -BUSY;
             if (importCode == 20000) importCode = 10001;
             int request = importCode++;
-            File capture = null;
-            Uri output = null;
-            PendingImport input = null;
+            PendingImport input = new PendingImport(owner, request);
             try {
-                Intent launch;
-                if (camera) {
-                    File dir = new File(context.getCacheDir(), "qr-capture");
-                    if (!dir.isDirectory() && !dir.mkdir()) return -UNAVAILABLE;
-                    capture = File.createTempFile("capture-", ".jpg", dir);
-                    output = FileProvider.getUriForFile(context, context.getPackageName() + ".qr-capture", capture);
-                    launch = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, output)
-                            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    launch.setClipData(ClipData.newRawUri("", output));
-                } else {
-                    launch = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "image/*"});
-                }
-                input = new PendingImport(owner, request, capture, output);
+                Intent launch = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "image/*"});
                 IMPORT.set(input);
                 owner.startActivityForResult(launch, request);
                 return request;
-            } catch (IOException ignored) {
-                if (capture != null) capture.delete();
-                return -UNAVAILABLE;
             } catch (RuntimeException ignored) {
-                if (input != null) {
-                    IMPORT.compareAndSet(input, null);
-                    discardImport(input);
-                } else {
-                    if (capture != null) capture.delete();
-                }
+                IMPORT.compareAndSet(input, null);
+                discardImport(input);
                 return -UNSUPPORTED;
             }
         }, -UNAVAILABLE);
@@ -297,11 +278,9 @@ public final class AndroidHost {
         try {
             input.cancellation.cancel();
         } catch (RuntimeException ignored) {
-            // An external provider must not prevent capture cleanup.
+            // An external provider must not prevent import cleanup.
         }
         if (input.work != null) input.work.cancel(true);
-        revokeCapture(input);
-        if (input.capture != null) input.capture.delete();
     }
 
     private static void finishActivity(Activity owner, int request) {
@@ -312,18 +291,7 @@ public final class AndroidHost {
         }
     }
 
-    private static void revokeCapture(PendingImport input) {
-        if (input.output != null) {
-            try {
-                context.revokeUriPermission(input.output,
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-                // Losing a URI grant must not keep the private file on disk.
-            }
-        }
-    }
-
-    private static void pruneCaptures(File dir) {
+    private static void pruneLegacyCaptures(File dir) {
         File[] files = dir.listFiles();
         if (files == null) return;
         for (File file : files) {
@@ -354,7 +322,7 @@ public final class AndroidHost {
     }
 
     static boolean validInput(String link, String host) {
-        return link != null && link.length() <= ProfileStore.LINK_LIMIT && link.startsWith("vless://")
+        return link != null && link.length() <= ProfileImport.LINK_LIMIT && link.startsWith("vless://")
                 && host != null && host.length() <= 253
                 && host.matches("[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+");
     }
@@ -400,18 +368,14 @@ public final class AndroidHost {
     private static final class PendingImport {
         final WeakReference<Activity> owner;
         final int requestCode;
-        final File capture;
-        final Uri output;
         final CancellationSignal cancellation = new CancellationSignal();
         Future<?> work;
         boolean returned;
         volatile byte[] result;
 
-        PendingImport(Activity owner, int requestCode, File capture, Uri output) {
+        PendingImport(Activity owner, int requestCode) {
             this.owner = new WeakReference<>(owner);
             this.requestCode = requestCode;
-            this.capture = capture;
-            this.output = output;
         }
     }
 }

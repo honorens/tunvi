@@ -47,6 +47,11 @@ public final class TunviActivity extends ComponentActivity {
         AndroidHost.activityResult(this, requestCode, resultCode, data);
     }
 
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        AndroidHost.permissionsResult(this, requestCode);
+    }
+
     @Override public void onStart() {
         super.onStart();
         view.start();

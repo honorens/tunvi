@@ -1,34 +1,31 @@
-// Package gui is the graphical VPN client and installer. It looks like a drive through a road tunnel:
-// sodium lamps on asphalt, highway lettering, and a green exit at the end.
+// Package gui draws the Tunvi client and installer with Gio.
 package gui
 
 import (
+	"cmp"
 	"embed"
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
-	"unicode"
 
 	"gioui.org/font"
-	"gioui.org/font/gofont"
 	"gioui.org/font/opentype"
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
-	"golang.org/x/image/font/gofont/gobold"
 )
 
 var (
-	asphalt = rgb(0x14181b)
-	surface = rgb(0x20262a)
-	outline = rgb(0x46515a)
-	chalk   = rgb(0xf4f1e8)
-	muted   = rgb(0xa9b2b8)
-	sodium  = rgb(0xffb02e)
-	exit    = rgb(0x12805a)
-	exitLit = rgb(0x4fe0a6)
-	alarm   = rgb(0xff6b57)
+	asphalt = rgb(0x080e17)
+	surface = rgb(0x141f2d)
+	outline = rgb(0x344456)
+	chalk   = rgb(0xf6f8fc)
+	muted   = rgb(0xabbace)
+	sodium  = rgb(0xffbc62)
+	exitLit = rgb(0x62ebc4)
+	alarm   = rgb(0xff806d)
 	white   = rgb(0xffffff)
 )
 
@@ -36,22 +33,25 @@ var (
 var Background = asphalt
 
 type uiColors struct {
+	light                                bool
 	bg, surface, outline, ink, muted     color.NRGBA
 	accent, accentInk, onAccent, success color.NRGBA
-	successInk, danger                   color.NRGBA
+	successInk, danger, rib              color.NRGBA
 }
 
 var darkColors = uiColors{
 	bg: asphalt, surface: surface, outline: outline, ink: chalk, muted: muted,
 	accent: sodium, accentInk: sodium, onAccent: asphalt,
-	success: exitLit, successInk: exitLit, danger: alarm,
+	success: exitLit, successInk: exitLit, danger: alarm, rib: alpha(asphalt, 85),
 }
 
 var lightColors = uiColors{
-	bg: rgb(0xf3ede2), surface: rgb(0xfffaf2), outline: rgb(0x9c9185),
-	ink: rgb(0x262219), muted: rgb(0x574f42),
-	accent: rgb(0xffbf55), accentInk: rgb(0x754500), onAccent: rgb(0x2a2112),
-	success: rgb(0x8de5bd), successInk: rgb(0x0b664a), danger: rgb(0xa52c22),
+	light: true,
+	bg:    rgb(0xe3eaf1), surface: rgb(0xf9fbff), outline: rgb(0xb9c7d3),
+	ink: rgb(0x101d2f), muted: rgb(0x495d72),
+	accent: rgb(0xffb757), accentInk: rgb(0x874506), onAccent: asphalt,
+	success: rgb(0x5ae5c2), successInk: rgb(0x02654f), danger: rgb(0xae3123),
+	rib: alpha(rgb(0x52687c), 48),
 }
 
 func colors(th *material.Theme) uiColors {
@@ -69,24 +69,55 @@ func applyTheme(th *material.Theme, mode string) {
 	th.Palette = material.Palette{Bg: p.bg, Fg: p.ink, ContrastBg: p.accent, ContrastFg: p.onAccent}
 }
 
-const mono font.Typeface = "Overpass Mono"
-const cyrillic font.Typeface = "Go Cyrillic"
+const (
+	overpass     font.Typeface = "Overpass"
+	overpassMono font.Typeface = "Overpass Mono"
+)
 
-//go:embed fonts/*.otf
+// fontFiles is made by scripts/assets.py, which also evens out the vertical
+// metrics: centering a line box in a control centers its visible letters.
+//
+//go:embed fonts/*.ttf
 var fontFiles embed.FS
+
+var bundledFonts = []struct {
+	file string
+	font font.Font
+}{
+	{"overpass-regular", font.Font{Typeface: overpass}},
+	{"overpass-bold", font.Font{Typeface: overpass, Weight: font.Bold}},
+	{"overpass-mono", font.Font{Typeface: overpassMono}},
+	{"noto-arabic", font.Font{Typeface: "Noto Arabic"}},
+	{"noto-devanagari", font.Font{Typeface: "Noto Devanagari"}},
+	{"noto-bengali", font.Font{Typeface: "Noto Bengali"}},
+	{"noto-thai", font.Font{Typeface: "Noto Thai"}},
+	{"noto-zh", font.Font{Typeface: "Noto zh"}},
+	{"noto-ja", font.Font{Typeface: "Noto ja"}},
+	{"noto-ko", font.Font{Typeface: "Noto ko"}},
+}
+
+// typefaces adds the scripts that Overpass lacks. Chinese and Japanese share
+// code points but not letterforms, so the language decides which comes first.
+func typefaces(first font.Typeface, lang string) font.Typeface {
+	cjk := []string{"Noto zh", "Noto ja", "Noto ko"}
+	slices.SortStableFunc(cjk, func(a, b string) int {
+		return cmp.Compare(b2i(b == "Noto "+lang), b2i(a == "Noto "+lang))
+	})
+	return first + ", Noto Arabic, Noto Devanagari, Noto Bengali, Noto Thai, " +
+		font.Typeface(strings.Join(cjk, ", "))
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 func newTheme() (*material.Theme, error) {
 	var faces []font.FontFace
-	for _, f := range []struct {
-		file string
-		font font.Font
-	}{
-		{"overpass-regular", font.Font{Typeface: "Overpass"}},
-		{"overpass-bold", font.Font{Typeface: "Overpass", Weight: font.Bold}},
-		{"overpass-extrabold", font.Font{Typeface: "Overpass", Weight: font.ExtraBold}},
-		{"overpass-mono-regular", font.Font{Typeface: mono}},
-	} {
-		data, err := fontFiles.ReadFile("fonts/" + f.file + ".otf")
+	for _, f := range bundledFonts {
+		data, err := fontFiles.ReadFile("fonts/" + f.file + ".ttf")
 		if err != nil {
 			return nil, err
 		}
@@ -97,39 +128,15 @@ func newTheme() (*material.Theme, error) {
 		faces = append(faces, font.FontFace{Font: f.font, Face: face})
 	}
 	th := material.NewTheme()
-	// Overpass's bundled subset is Latin. Use Go fonts explicitly for Cyrillic,
-	// rather than relying on Gio's weight-specific fallback or system fonts.
-	regular := gofont.Regular()[0]
-	regular.Font.Typeface = cyrillic
-	bold, err := opentype.Parse(gobold.TTF)
-	if err != nil {
-		return nil, fmt.Errorf("font Go Bold: %w", err)
-	}
-	faces = append(faces, regular, font.FontFace{Font: font.Font{Typeface: cyrillic, Weight: font.Bold}, Face: bold})
 	// Only bundled fonts: the app looks the same everywhere, whatever is installed.
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
-	th.Face = "Overpass"
+	th.Face = typefaces(overpass, sourceLanguage)
 	applyTheme(th, themeDark)
 	return th, nil
 }
 
-func hasCyrillic(s string) bool {
-	return strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) })
-}
-
 func label(th *material.Theme, size unit.Sp, s string) material.LabelStyle {
-	l := material.Label(th, size, s)
-	if hasCyrillic(s) {
-		l.Font.Typeface = cyrillic
-	}
-	return l
-}
-
-func title(th *material.Theme, s string) material.LabelStyle {
-	l := label(th, 30, s)
-	l.Font.Weight = font.ExtraBold
-	l.LineHeightScale = 1.1
-	return l
+	return material.Label(th, size, s)
 }
 
 func body(th *material.Theme, s string) material.LabelStyle {
@@ -153,9 +160,7 @@ func hint(th *material.Theme, s string) material.LabelStyle {
 
 func code(th *material.Theme, s string, size unit.Sp) material.LabelStyle {
 	l := label(th, size, s)
-	if l.Font.Typeface != cyrillic {
-		l.Font.Typeface = mono
-	}
+	l.Font.Typeface = overpassMono + ", " + l.Font.Typeface
 	l.Color = colors(th).muted
 	l.WrapPolicy = text.WrapGraphemes
 	return l

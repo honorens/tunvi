@@ -26,7 +26,7 @@ public class ProfileImportTest {
     @Test public void rejectsNonVlessQrAndOversizedText() throws Exception {
         assertEquals(ProfileImport.FAILED, decode("https://tunvi.example", false));
         assertEquals(ProfileImport.FAILED,
-                ProfileImport.candidate("vless://" + "ä".repeat(ProfileStore.LINK_LIMIT / 2)));
+                ProfileImport.candidate("vless://" + "ä".repeat(ProfileImport.LINK_LIMIT / 2)));
     }
 
     private static String decode(String content, boolean inverted) throws Exception {

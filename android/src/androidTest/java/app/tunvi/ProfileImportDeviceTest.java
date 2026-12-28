@@ -8,7 +8,6 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.CancellationSignal;
 
-import androidx.core.content.FileProvider;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.google.zxing.BarcodeFormat;
@@ -24,11 +23,9 @@ import java.nio.charset.StandardCharsets;
 public final class ProfileImportDeviceTest {
     private static final String LINK = "vless://profile@tunvi.example:443#fixture";
 
-    @Test public void readsBoundedPhotoThroughCaptureAndDocumentPaths() throws Exception {
+    @Test public void readsPhotosAndTextDocuments() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        File directory = new File(context.getCacheDir(), "qr-capture");
-        assertTrue(directory.isDirectory() || directory.mkdir());
-        File image = File.createTempFile("test-qr-", ".png", directory);
+        File image = File.createTempFile("test-qr-", ".png", context.getCacheDir());
         try {
             int edge = 512;
             BitMatrix qr = new QRCodeWriter().encode(LINK, BarcodeFormat.QR_CODE, edge, edge);
@@ -45,19 +42,17 @@ public final class ProfileImportDeviceTest {
             } finally {
                 bitmap.recycle();
             }
-            Uri document = FileProvider.getUriForFile(context, context.getPackageName() + ".qr-capture", image);
+            Uri document = Uri.fromFile(image);
             assertEquals(LINK, ProfileImport.document(context, document, new CancellationSignal()));
-            assertEquals(LINK, ProfileImport.capture(context, image, new CancellationSignal()));
 
             CancellationSignal canceled = new CancellationSignal();
             canceled.cancel();
-            assertEquals(ProfileImport.FAILED, ProfileImport.capture(context, image, canceled));
+            assertEquals(ProfileImport.FAILED, ProfileImport.document(context, document, canceled));
 
             try (FileOutputStream output = new FileOutputStream(image)) {
                 output.write(("\ufeff" + LINK + "\n").getBytes(StandardCharsets.UTF_8));
             }
             assertEquals(LINK, ProfileImport.document(context, document, new CancellationSignal()));
-            assertEquals(ProfileImport.FAILED, ProfileImport.capture(context, image, new CancellationSignal()));
         } finally {
             image.delete();
         }

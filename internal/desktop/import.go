@@ -16,7 +16,6 @@ import (
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/multi/qrcode"
 	"github.com/ncruces/zenity"
-	"github.com/zalando/go-keyring"
 	_ "golang.org/x/image/webp"
 
 	"github.com/honorens/tunvi/internal/vpn/profile"
@@ -80,47 +79,4 @@ func decodeCode(ctx context.Context, src io.Reader) (profile.Profile, error) {
 		return profile.Profile{}, errImage
 	}
 	return profile.Parse(codes[0].GetText())
-}
-
-// Vault uses the OS credential store only; there is no file fallback.
-type Vault struct{}
-
-const (
-	service = "io.github.honorens.tunvi"
-	account = "remembered-profile"
-)
-
-func (Vault) Load(ctx context.Context) (profile.Profile, error) {
-	if err := ctx.Err(); err != nil {
-		return profile.Profile{}, err
-	}
-	link, err := keyring.Get(service, account)
-	if errors.Is(err, keyring.ErrNotFound) {
-		return profile.Profile{}, nil
-	}
-	if err != nil {
-		return profile.Profile{}, err
-	}
-	return profile.Parse(link)
-}
-
-func (Vault) Save(ctx context.Context, p profile.Profile) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !p.IsValid() {
-		return errors.New("invalid profile")
-	}
-	return keyring.Set(service, account, p.Link())
-}
-
-func (Vault) Delete(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	err := keyring.Delete(service, account)
-	if errors.Is(err, keyring.ErrNotFound) {
-		return nil
-	}
-	return err
 }

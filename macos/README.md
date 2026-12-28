@@ -11,15 +11,19 @@ system's independent installation request.
 
 The app verifies its Developer ID signature, required signed entitlements,
 and embedded provider before exposing the VPN. The ordinary ad-hoc build
-does not offer native VPN. Even an enabled extension is not a connected VPN:
-Tunvi checks the on-path probe via the live provider session.
+does not offer native VPN, but both packaged builds can scan QR codes with
+a camera. They include the camera usage description and camera entitlement.
+A bare `make app` executable has no bundled usage description; use
+`make package-macos` for camera access or choose a saved QR photo instead.
+Even an enabled extension is not a connected VPN: Tunvi checks the on-path
+probe via the live provider session.
 
 ## Credential handoff
 
 System extensions run in a global context ([TN3134]). A user's
 Data Protection Keychain is scoped to the login context ([TN3137]), so it
-is not shared with the extension. The host may separately remember a
-profile in the user's Keychain. To start a tunnel it hands that profile
+is not shared with the extension. The host separately keeps its server list, encrypted with a
+key in the user's Keychain. To start a tunnel it hands the selected profile
 to the activated provider through the documented
 [`NEMachServiceName`][FilteringNetworkTraffic] Mach service. The group uses
 Apple's macOS Team ID form: `<TEAM>.io.github.honorens.tunvi`, with `.packet`

@@ -41,11 +41,11 @@ func configureVPN(opts *gui.Options) {
 	opts.VPN = vpn.NewSession(d, vpn.Options{})
 	opts.Vault = d
 	opts.ScanFile = d.scan("importFile")
-	opts.ScanCamera = d.scan("scanCamera")
+	opts.Camera = d.camera
 }
 
 func (d *androidDriver) Query(ctx context.Context) (vpn.SystemSnapshot, error) {
-	packed, err := d.call(ctx, "query", "()I", vpn.Request{})
+	packed, err := d.call(ctx, "query", "()I")
 	if err != nil {
 		return vpn.SystemSnapshot{}, err
 	}
@@ -59,39 +59,33 @@ func (d *androidDriver) Query(ctx context.Context) (vpn.SystemSnapshot, error) {
 }
 
 func (d *androidDriver) Connect(ctx context.Context, request vpn.Request) error {
-	return d.command(ctx, "connect", "(Ljava/lang/String;Ljava/lang/String;I)I", request)
+	return d.command(ctx, "connect", "(Ljava/lang/String;Ljava/lang/String;I)I",
+		request.Profile.Link(), request.Profile.Host(), int(request.Policy))
 }
 
 func (d *androidDriver) Disconnect(ctx context.Context) error {
-	return d.command(ctx, "disconnect", "()I", vpn.Request{})
+	return d.command(ctx, "disconnect", "()I")
 }
 
 func (d *androidDriver) Cancel(ctx context.Context) error {
-	return d.command(ctx, "cancel", "()I", vpn.Request{})
+	return d.command(ctx, "cancel", "()I")
 }
 
-func (d *androidDriver) Load(ctx context.Context) (profile.Profile, error) {
-	link, _, err := d.text(ctx, "loadProfile", "()[B")
-	if err != nil || link == "" {
-		return profile.Profile{}, err
+func (d *androidDriver) Load(ctx context.Context) (string, error) {
+	text, ready, err := d.text(ctx, "loadServers", "()[B")
+	if err == nil && !ready {
+		err = vpn.CodeStatusUnavailable
 	}
-	return profile.Parse(link)
+	return text, err
 }
 
-func (d *androidDriver) Save(ctx context.Context, p profile.Profile) error {
-	if !p.IsValid() {
-		return vpn.CodeInvalidProfile
-	}
-	return d.command(ctx, "saveProfile", "(Ljava/lang/String;)I", vpn.Request{Profile: p})
-}
-
-func (d *androidDriver) Delete(ctx context.Context) error {
-	return d.command(ctx, "deleteProfile", "()I", vpn.Request{})
+func (d *androidDriver) Save(ctx context.Context, text string) error {
+	return d.command(ctx, "saveServers", "(Ljava/lang/String;)I", text)
 }
 
 func (d *androidDriver) scan(method string) func(context.Context) (profile.Profile, error) {
 	return func(ctx context.Context) (profile.Profile, error) {
-		request, err := d.call(ctx, method, "()I", vpn.Request{})
+		request, err := d.call(ctx, method, "()I")
 		if err != nil {
 			return profile.Profile{}, err
 		}
@@ -102,7 +96,7 @@ func (d *androidDriver) scan(method string) func(context.Context) (profile.Profi
 			return profile.Profile{}, vpn.CodeStatusUnavailable
 		}
 		defer func() {
-			_, _ = d.call(context.Background(), "cancelImport", "(I)I", vpn.Request{}, jni.Value(request))
+			_, _ = d.call(context.Background(), "cancelImport", "(I)I", request)
 		}()
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
@@ -146,8 +140,8 @@ func (d *androidDriver) text(ctx context.Context, name, signature string, args .
 	return text, ready, nil
 }
 
-func (d *androidDriver) command(ctx context.Context, method, signature string, request vpn.Request) error {
-	raw, err := d.call(ctx, method, signature, request)
+func (d *androidDriver) command(ctx context.Context, method, signature string, args ...any) error {
+	raw, err := d.call(ctx, method, signature, args...)
 	if err != nil {
 		return err
 	}
@@ -160,24 +154,25 @@ func (d *androidDriver) command(ctx context.Context, method, signature string, r
 	return nil
 }
 
-func (d *androidDriver) call(ctx context.Context, method, signature string, request vpn.Request, args ...jni.Value) (int, error) {
+// call invokes a static method that takes strings and integers.
+func (d *androidDriver) call(ctx context.Context, method, signature string, args ...any) (int, error) {
 	if ctx.Err() != nil {
 		return 0, vpn.CodeTimeout
 	}
 	var result int
 	err := jni.Do(d.vm, func(env jni.Env) error {
-		id := jni.GetStaticMethodID(env, d.class, method, signature)
-		if method == "connect" || method == "saveProfile" {
-			link := jni.JavaString(env, request.Profile.Link())
-			defer jni.DeleteLocalRef(env, jni.Object(link))
-			args = append(args, jni.Value(link))
-			if method == "connect" {
-				host := jni.JavaString(env, request.Profile.Host())
-				defer jni.DeleteLocalRef(env, jni.Object(host))
-				args = append(args, jni.Value(host), jni.Value(request.Policy))
+		values := make([]jni.Value, 0, len(args))
+		for _, arg := range args {
+			switch arg := arg.(type) {
+			case int:
+				values = append(values, jni.Value(arg))
+			case string:
+				text := jni.JavaString(env, arg)
+				defer jni.DeleteLocalRef(env, jni.Object(text))
+				values = append(values, jni.Value(text))
 			}
 		}
-		value, err := jni.CallStaticIntMethod(env, d.class, id, args...)
+		value, err := jni.CallStaticIntMethod(env, d.class, jni.GetStaticMethodID(env, d.class, method, signature), values...)
 		result = value
 		return err
 	})

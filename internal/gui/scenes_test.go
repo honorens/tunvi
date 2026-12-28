@@ -61,6 +61,10 @@ func scenes() []scene {
 			a.show(screenConfirm)
 			return nil
 		}},
+		{name: "servers", setup: servers},
+		{name: "servers-phone", phone: true, setup: servers},
+		{name: "settings", setup: settings},
+		{name: "settings-phone", phone: true, setup: settings},
 		{name: "work", setup: work},
 		{name: "work-phone", phone: true, setup: work},
 		{name: "done", setup: func(a *App) error { return a.finish(&result) }},
@@ -78,8 +82,20 @@ func scenes() []scene {
 	}
 }
 
+func servers(a *App) error {
+	a.vpn.add(parsedProfile(sampleVPLink), true)
+	a.vpn.add(parsedProfile(secondLink), false)
+	a.show(screenServers)
+	return nil
+}
+
+func settings(a *App) error {
+	a.show(screenPreferences)
+	return nil
+}
+
 func work(a *App) error {
-	a.setStep(deploy.StepConfig)
+	a.step = deploy.StepConfig
 	a.show(screenWork)
 	return nil
 }

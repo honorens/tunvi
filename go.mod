@@ -5,6 +5,7 @@ go 1.27
 toolchain go1.27.5
 
 require (
+	fyne.io/systray v1.12.2
 	gioui.org v0.10.3
 	git.wow.st/gmp/jni v0.0.0-20210610011705-34026c7e22d0
 	github.com/gioui-plugins/gio-plugins v0.9.2

@@ -17,6 +17,8 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - ../cmd/tunvi-app/camera_darwin.m
+      - ../cmd/tunvi-app/TunviCamera.h
       - ../cmd/tunvi-app/vpn_credential_darwin.m
       - ../cmd/tunvi-app/TunnelCredential.h
       - ../cmd/tunvi-app/vpn_manager_darwin.m
@@ -42,6 +44,8 @@ targets:
       - sdk: Security.framework
       - sdk: NetworkExtension.framework
       - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
       - sdk: ImageIO.framework
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Vision.framework
@@ -62,7 +66,7 @@ targets:
         UIUserInterfaceStyle: Dark
         UIViewControllerBasedStatusBarAppearance: true
         NSLocalNetworkUsageDescription: Needed only if the server you set up is in your own network.
-        NSCameraUsageDescription: Use the camera to import a Tunvi server QR code. Tunvi does not save the photo.
+        NSCameraUsageDescription: Scan a Tunvi server QR code with the camera. Tunvi does not save camera images.
         TunviKeychainAccessGroup: $(AppIdentifierPrefix)io.github.honorens.tunvi.vpn
         TunviProfileAccessGroup: $(AppIdentifierPrefix)io.github.honorens.tunvi.profiles
         TunviPacketProviderIdentifier: io.github.honorens.tunvi.packet

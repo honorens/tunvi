@@ -12,8 +12,7 @@ import (
 // from Go plugins, and opening a link must not depend on a plugin class.
 type browser struct{}
 
-func newBrowser(*app.Window) *browser { return &browser{} }
-func (*browser) attach(app.ViewEvent) {}
+func (*browser) attach(*app.Window, app.ViewEvent) {}
 
 func (*browser) open(address string) error {
 	u, err := url.Parse(address)
