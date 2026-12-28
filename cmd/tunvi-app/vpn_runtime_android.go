@@ -127,6 +127,16 @@ func tunviAndroidStart(env *C.JNIEnv, link, endpoint, dns C.jstring, fd C.jint, 
 	androidVPN.run = run
 	androidVPN.Unlock()
 
+	// Publish the cancellation handle before asking whether Java still owns
+	// this attempt. A stop before publication is then seen here, while a
+	// stop after publication can cancel and join the run.
+	attempt := C.tunviVPNAttemptId(env, service)
+	if attempt == 0 || ctx.Err() != nil {
+		_ = file.Close()
+		run.finish()
+		return 1
+	}
+
 	e, err := engine.Start(ctx, engine.Options{
 		Profile: p, Endpoint: peer, Packets: &run.packets, MTU: 1280,
 		Protect: func(_, _ string, fd uintptr) error { return run.configureSocket(fd, false) },
@@ -137,23 +147,35 @@ func tunviAndroidStart(env *C.JNIEnv, link, endpoint, dns C.jstring, fd C.jint, 
 	}
 	go func() {
 		<-e.Done()
+		if ctx.Err() == nil {
+			// Report spontaneous engine failure immediately, not on the
+			// next health check. Java rejects callbacks from an old attempt.
+			runtime.LockOSThread()
+			C.tunviVPNReportFailure(run.vm, run.service, attempt)
+			runtime.UnlockOSThread()
+		}
 		run.finish()
 	}()
 	// Android may not publish the VPN Network immediately after establish().
-	// Retry using the same VPN-bound probe; never send on the default network.
-	for range 3 {
-		if run.probe() {
+	// Retry within the service's startup window, including on slow route
+	// publication. Every retry is VPN-bound; no default-network fallback.
+	startup, stopStartup := context.WithTimeout(ctx, 20*time.Second)
+	defer stopStartup()
+	for startup.Err() == nil {
+		if run.probe(startup) && ctx.Err() == nil {
 			return 0
 		}
 		select {
-		case <-ctx.Done():
-			<-run.done
-			return 1
-		case <-time.After(300 * time.Millisecond):
+		case <-startup.Done():
+		case <-time.After(500 * time.Millisecond):
 		}
 	}
+	aborted := ctx.Err() != nil
 	cancel()
 	<-run.done
+	if aborted {
+		return 1
+	}
 	return 2
 }
 
@@ -190,7 +212,7 @@ func (r *androidTunnel) finish() {
 	androidVPN.Unlock()
 }
 
-func (r *androidTunnel) probe() bool {
+func (r *androidTunnel) probe(ctx context.Context) bool {
 	dial := net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {
 		var bindErr error
 		if err := c.Control(func(fd uintptr) { bindErr = r.configureSocket(fd, true) }); err != nil {
@@ -198,7 +220,7 @@ func (r *androidTunnel) probe() bool {
 		}
 		return bindErr
 	}}
-	return r.packets.probe.Check(r.ctx, r.dns, func(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
+	return r.packets.probe.Check(ctx, r.dns, func(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
 		return dial.DialContext(ctx, "udp4", target.String())
 	}) == nil
 }
@@ -208,7 +230,7 @@ func tunviAndroidProbe() C.int {
 	androidVPN.Lock()
 	r := androidVPN.run
 	androidVPN.Unlock()
-	if r != nil && r.probe() {
+	if r != nil && r.probe(r.ctx) {
 		return 1
 	}
 	return 0

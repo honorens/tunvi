@@ -23,7 +23,13 @@ The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, n
 | `make package-<target>` | release files in `dist/`: `cli`, `npm` (after `cli`), `macos`, `windows`, `linux`, `android` |
 | `make ios` | generate the Xcode project; its scheme contains a UI test for a connected device |
 
-Linux needs the packages in `.github/linux-packages.txt`; Android needs `ANDROID_HOME` with an NDK.
+Linux needs the packages in `.github/linux-packages.txt`, plus `zenity` at runtime for QR import.
+Android needs `ANDROID_HOME` with an NDK, platform 36 and build-tools 36.0.0, and Java 17+.
+`TUNVI_VPN_PREVIEW=1 make package-android` builds the isolated Android host for device tests.
+Use that same variable with `make package-linux` or `make package-windows` for native VPN
+bundles. These are administrator-managed previews, not auto-installers. See the
+[platform notes](vpn-preview.md) before installing. On macOS the portable app is
+the default; the [VPN build](../macos/README.md) needs separate provisioning profiles.
 
 ## Tests without a VPS
 

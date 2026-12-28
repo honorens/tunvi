@@ -10,6 +10,13 @@
 
 ## How it works
 
+**Someone sent you a QR code?** Save the picture. Open Tunvi → **Import QR code** →
+**Choose QR photo**. On a device with the built-in VPN, press **Connect** and approve the
+system prompt. Otherwise, [use a compatible VPN app](docs/clients.md). You don't need a server
+password to use a shared code.
+
+**Setting up your own server?** Choose **New VPN**.
+
 <img src="docs/images/steps.svg" alt="1. Enter your server. 2. Wait a few minutes. 3. Scan the code." width="100%">
 
 ## What you need
@@ -38,7 +45,7 @@
 The computer may warn about an unknown developer: [what to press](docs/install.md#first-start).
 
 <p align="center">
-  <img src="docs/images/screens/form.png" alt="The form with server address, password and domain" width="49%">
+  <img src="docs/images/screens/welcome.png" alt="Tunvi home screen" width="49%">
   <img src="docs/images/screens/done.png" alt="The finished setup with a QR code" width="49%">
 </p>
 

@@ -1,12 +1,13 @@
+//go:build (darwin || ios) && cgo
+
 package main
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../apple
 #include <stdlib.h>
 #include "TunviVPN.h"
 
 extern void tunviVPNReply(uint64_t id, int32_t state, int32_t code, int32_t verified);
-static inline void tunviIOSVPNRequest(uint64_t id, int32_t op, const char *link, int32_t policy) {
+static inline void tunviAppleVPNRequest(uint64_t id, int32_t op, const char *link, int32_t policy) {
 	TunviVPNRequest(id, op, link, policy, tunviVPNReply);
 }
 */
@@ -18,7 +19,6 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/honorens/tunvi/internal/gui"
 	"github.com/honorens/tunvi/internal/vpn"
 )
 
@@ -35,17 +35,15 @@ var appleRPC struct {
 	waiting sync.Map
 }
 
-func configureVPN(opts *gui.Options) {
-	opts.VPN = vpn.NewSession(appleDriver{}, vpn.Options{})
-	opts.Vault = appleProfileVault{}
-	opts.ScanFile = scanAppleFile
-	opts.ScanCamera = scanAppleCamera
-}
+func appleVPNAvailable() bool { return C.TunviVPNAvailable() == 1 }
 
 func (appleDriver) Query(ctx context.Context) (vpn.SystemSnapshot, error) {
-	reply, err := iosVPNRequest(ctx, C.TunviVPNQuery, vpn.Request{})
+	reply, err := appleVPNRequest(ctx, C.TunviVPNQuery, vpn.Request{})
 	if err != nil {
 		return vpn.SystemSnapshot{}, err
+	}
+	if reply.state == -1 && reply.code != vpn.CodeOK {
+		return vpn.SystemSnapshot{}, reply.code
 	}
 	if reply.state < 0 || reply.state > int32(vpn.Failed) {
 		return vpn.SystemSnapshot{}, vpn.CodeStatusUnavailable
@@ -54,19 +52,19 @@ func (appleDriver) Query(ctx context.Context) (vpn.SystemSnapshot, error) {
 }
 
 func (appleDriver) Connect(ctx context.Context, req vpn.Request) error {
-	return iosCommand(ctx, C.TunviVPNConnect, req)
+	return appleVPNCommand(ctx, C.TunviVPNConnect, req)
 }
 
 func (appleDriver) Disconnect(ctx context.Context) error {
-	return iosCommand(ctx, C.TunviVPNDisconnect, vpn.Request{})
+	return appleVPNCommand(ctx, C.TunviVPNDisconnect, vpn.Request{})
 }
 
 func (appleDriver) Cancel(ctx context.Context) error {
-	return iosCommand(ctx, C.TunviVPNCancel, vpn.Request{})
+	return appleVPNCommand(ctx, C.TunviVPNCancel, vpn.Request{})
 }
 
-func iosCommand(ctx context.Context, op C.int32_t, req vpn.Request) error {
-	reply, err := iosVPNRequest(ctx, op, req)
+func appleVPNCommand(ctx context.Context, op C.int32_t, req vpn.Request) error {
+	reply, err := appleVPNRequest(ctx, op, req)
 	if err != nil {
 		return err
 	}
@@ -79,7 +77,7 @@ func iosCommand(ctx context.Context, op C.int32_t, req vpn.Request) error {
 	return nil
 }
 
-func iosVPNRequest(ctx context.Context, op C.int32_t, req vpn.Request) (appleReply, error) {
+func appleVPNRequest(ctx context.Context, op C.int32_t, req vpn.Request) (appleReply, error) {
 	if ctx.Err() != nil {
 		return appleReply{}, vpn.CodeTimeout
 	}
@@ -91,7 +89,7 @@ func iosVPNRequest(ctx context.Context, op C.int32_t, req vpn.Request) (appleRep
 	if req.Profile.IsValid() {
 		secret = C.CString(req.Profile.Link())
 	}
-	C.tunviIOSVPNRequest(C.uint64_t(id), op, secret, C.int32_t(req.Policy))
+	C.tunviAppleVPNRequest(C.uint64_t(id), op, secret, C.int32_t(req.Policy))
 	if secret != nil {
 		C.free(unsafe.Pointer(secret))
 	}

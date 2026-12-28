@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"image"
 	"image/color"
 	"math"
 	"time"
@@ -11,6 +12,26 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 )
+
+// Leave the lamps and passing road visible at the edges, but soften the
+// moving lane markings behind the action label, even on a bright theme.
+func shadeDashboard(gtx layout.Context, bg color.NRGBA, light bool) {
+	size := gtx.Constraints.Max
+	edge, center := uint8(0x95), uint8(0xe5)
+	if light {
+		edge, center = 0xcd, 0xf2
+	}
+	band := func(top, bottom int, start, end float32, from, to uint8) {
+		defer clip.Rect(image.Rect(0, top, size.X, bottom)).Push(gtx.Ops).Pop()
+		paint.LinearGradientOp{
+			Stop1: f32.Pt(0, start*float32(size.Y)), Color1: alpha(bg, from),
+			Stop2: f32.Pt(0, end*float32(size.Y)), Color2: alpha(bg, to),
+		}.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+	}
+	band(0, size.Y/2, 0.2, 0.5, edge, center)
+	band(size.Y/2, size.Y, 0.7, 1, center, edge)
+}
 
 // mood is what the tunnel expresses.
 type mood int

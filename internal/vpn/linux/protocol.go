@@ -1,3 +1,4 @@
+// Package linux implements Tunvi's Linux VPN ownership boundary.
 package linux
 
 import (
@@ -5,7 +6,7 @@ import (
 	"net/netip"
 )
 
-// ControlOp identifies a message on the proposed versioned local helper
+// ControlOp identifies a message on the versioned local helper
 // channel. It does not invoke any OS operation.
 type ControlOp byte
 
@@ -19,6 +20,9 @@ const (
 	RejectedUnsupported
 	RejectedBusy
 	FailedClean
+	Check
+	Healthy
+	Ready
 )
 
 // ControlPeer is the sender of a Unix control packet.
@@ -30,7 +34,7 @@ const (
 )
 
 const (
-	controlVersion byte = 1
+	controlVersion byte = 2
 	// MaxControlPacket does not include ancillary data.
 	MaxControlPacket = 6
 	// EndpointPort is never supplied by the app.
@@ -39,8 +43,8 @@ const (
 
 var errControlPacket = errors.New("invalid Linux VPN control packet")
 
-// ControlPacket carries no configuration or credentials. Endpoint is set only
-// on Start. The receiver must still validate the endpoint's actual uplink route.
+// ControlPacket carries no credentials. Address (in Endpoint) is the pinned
+// relay destination on Start and the administrator's DNS address on TunReady.
 type ControlPacket struct {
 	Op       ControlOp
 	Endpoint netip.Addr
@@ -50,11 +54,13 @@ func wireShape(op ControlOp) (sender ControlPeer, size, fdCount int) {
 	switch op {
 	case Start:
 		return AppPeer, MaxControlPacket, 0
-	case Dial, Stop:
+	case Dial, Stop, Check:
 		return AppPeer, 2, 0
-	case TunReady, StreamReady:
+	case TunReady:
+		return HelperPeer, MaxControlPacket, 1
+	case StreamReady:
 		return HelperPeer, 2, 1
-	case Stopped, RejectedUnsupported, RejectedBusy, FailedClean:
+	case Stopped, RejectedUnsupported, RejectedBusy, FailedClean, Healthy, Ready:
 		return HelperPeer, 2, 0
 	default:
 		return 0, 0, 0
@@ -69,7 +75,7 @@ func EncodeControlPacket(packet ControlPacket, sender ControlPeer) (data []byte,
 		return nil, 0, errControlPacket
 	}
 	data = []byte{controlVersion, byte(packet.Op)}
-	if packet.Op == Start {
+	if packet.Op == Start || packet.Op == TunReady {
 		if !validEndpoint(packet.Endpoint) {
 			return nil, 0, errControlPacket
 		}
@@ -94,7 +100,7 @@ func DecodeControlPacket(data []byte, sender ControlPeer, fdCount int) (ControlP
 		return ControlPacket{}, errControlPacket
 	}
 	packet := ControlPacket{Op: op}
-	if op == Start {
+	if op == Start || op == TunReady {
 		packet.Endpoint = netip.AddrFrom4([4]byte(data[2:]))
 		if !validEndpoint(packet.Endpoint) {
 			return ControlPacket{}, errControlPacket

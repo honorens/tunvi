@@ -15,6 +15,10 @@ starts the tunnel, checks HTTPS and shows you the link. Already serving websites
 
 ## The app
 
+If you already have a code or link, [import it](clients.md) instead of filling in this form.
+To create a server, select **New VPN**. Import is also available here. A QR code is a
+connection profile, **not** an administrator password: importing one skips setup entirely.
+
 | 1. Fill in | 2. Confirm | 3. Wait | 4. Scan |
 |:---:|:---:|:---:|:---:|
 | <img src="images/screens/form-phone.png" alt="Form" width="200"> | <img src="images/screens/confirm-phone.png" alt="Is this your server?" width="200"> | <img src="images/screens/work-phone.png" alt="Progress" width="200"> | <img src="images/screens/done-phone.png" alt="QR code" width="200"> |
@@ -36,7 +40,7 @@ The downloads are not signed with a paid developer certificate, so the system as
 |---|---|
 | Windows | **More info** → **Run anyway** |
 | macOS | Open it once, then **System Settings → Privacy & Security → Open Anyway** |
-| Linux | Unpack, then run `./tunvi-app` |
+| Linux | Unpack, then run `./tunvi-app`. Install `zenity` for the image chooser. |
 | Android | Allow your browser to install unknown apps |
 
 To be sure that a file is genuine, compare it with `SHA256SUMS` of the
@@ -44,8 +48,10 @@ To be sure that a file is genuine, compare it with `SHA256SUMS` of the
 
 ### iPhone and iPad
 
-Apple allows installation only through the App Store or with your own Apple account. With a Mac,
-Xcode, [Go](https://go.dev/dl/) and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+Building the VPN requires an Apple Developer team with Network Extension and shared Keychain
+capabilities for the app and its extension. A Personal Team isn't enough. See
+[signing and device checks](../apple/README.md). With a Mac, Xcode, [Go](https://go.dev/dl/)
+and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
 git clone https://github.com/honorens/tunvi && cd tunvi

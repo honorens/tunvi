@@ -22,11 +22,21 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/honorens/tunvi/internal/gui"
 	"github.com/honorens/tunvi/internal/vpn"
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
 type appleProfileVault struct{}
+
+func configureVPN(opts *gui.Options) {
+	if appleVPNAvailable() {
+		opts.VPN = vpn.NewSession(appleDriver{}, vpn.Options{})
+	}
+	opts.Vault = appleProfileVault{}
+	opts.ScanFile = scanAppleFile
+	opts.ScanCamera = scanAppleCamera
+}
 
 type appleProfileReply struct {
 	value profile.Profile
@@ -114,6 +124,8 @@ func tunviProfileReply(id C.uint64_t, code C.int32_t, link *C.char) {
 		reply.err = vpn.CodePermissionDenied
 	case C.TunviProfileBusy:
 		reply.err = vpn.CodeBusy
+	case C.TunviProfileUnavailable:
+		reply.err = vpn.CodeUnsupported
 	default:
 		reply.err = vpn.CodeStatusUnavailable
 	}

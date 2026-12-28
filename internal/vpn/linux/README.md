@@ -1,103 +1,110 @@
-# Linux embedded VPN boundary
+# Linux VPN preview
 
-This build doesn't have a Linux system VPN. `linux.Driver{}` implements the
-shared driver interface with an explicit unsupported result. The code here
-only validates control records; no helper is installed or invoked, and no
-TUN, route, resolver, or firewall is modified. The repository has a Tunvi
-profile parser, but not an unprivileged IP packet engine that implements the
-profile's VLESS/XHTTP modes and accepts an injected transport dialer.
+The ordinary Linux archive runs as a portable installer and profile/QR tool.
+It does not install or authorize networking components. The amd64/arm64
+**preview** includes a separate privileged helper; do not enable it on a
+production host or advertise Linux VPN support until the native acceptance
+gates in ADR 0001 pass.
 
-## Proposed helper contract, version 1
+## Owner and policy
 
-- The unprivileged owner pre-resolves the profile's endpoint to public IPv4
-  before VPN activation. Failure ends startup; no post-activation resolver or
-  direct dial fallback is permitted. This bootstrap lookup is outside the VPN.
-- Execute `/usr/bin/pkexec --disable-internal-agent /usr/libexec/tunvi-linux-helper`
-  without a shell. Installation must use a root-owned executable and
-  non-user-writable directory chain, with a polkit action bound to that exact
-  helper path, requiring per-launch authorization from the active local user.
-  No retained authorization or command arguments. Use a private, connected
-  `AF_UNIX/SOCK_SEQPACKET` pair created with `CLOEXEC`, with the child end passed
-  on stdin; no publicly reachable socket for privileged requests and no use of
-  caller-controlled environment, working directory, paths, or external
-  commands. Require a root effective UID and match the kernel peer UID against
-  the invoking UID set by pkexec before accepting any request. Do not emit
-  profile or wire contents to logs.
-- The app sends one `Start`, carrying only four address bytes. The port is
-  fixed to TCP 443; no hostname, link, key, secret, resolver config, marks,
-  routes, or command strings. A valid address still requires kernel route
-  validation: reject local, tunnel, ambiguous, broadcast, or unsupported
-  uplinks even if the supplied address is syntactically public.
-- Each record is version, opcode, and just the fixed payload in
-  `protocol.go`. Reject truncation (`MSG_TRUNC` or `MSG_CTRUNC`), extra
-  ancillary messages and wrong descriptor counts; use `MSG_CMSG_CLOEXEC`.
-  The receiver must close every received descriptor on any rejection, including
-  truncated records. The app sends no descriptors. `TunReady` offers exactly
-  one nonpersistent `/dev/net/tun` (`IFF_TUN|IFF_NO_PI`) descriptor, only after
-  capture and resolver configuration are active. This is not a successful
-  data-plane check.
-- After `TunReady`, serialize `Dial` requests. Each `StreamReady` offers one
-  end of an unmarked Unix stream pair; the helper relays bytes to a new TCP
-  connection to the original endpoint. Retain the real TCP sockets and their
-  routing marks exclusively on the privileged side. Passing a marked TCP
-  descriptor to the app would give the app the bypass capability, not just a
-  byte stream. Bound connection count and dialing time; cancel all relays on
-  teardown. There is no protocol operation to dial another host, change ports,
-  or set options. Do not allow a canceled `Dial` reply to satisfy another dial:
-  drain that whole reply or close the entire control channel.
-- `Stop` or any control EOF, malformed packet, unhandled dial failure,
-  deadline, or loss of enforcement stops that attempt. `Stopped` and
-  `FailedClean` are possible only after successful cleanup; `RejectedBusy`
-  and `RejectedUnsupported` mean no changes were made by this attempt.
-  EOF alone is never positive confirmation of cleanup. Unexpected messages
-  or messages out of order must terminate the attempt. Privileged setup and
-  teardown must be bounded independently of a responsive app.
+Run Gio as an ordinary desktop user. Only after an administrator enables the
+preview does the app expose Connect. Before applying routes it resolves the
+profile hostname to a public IPv4 address, pins one answer for this attempt
+and launches the fixed `/usr/libexec/tunvi-linux-helper` through `pkexec`.
+The supplied polkit action requires explicit administrator authentication
+from an active local session, without cached permission; inspect local
+polkit overrides before qualifying a host. The helper authenticates the
+private descriptor-only peer against `PKEXEC_UID`. No profile, key,
+hostname, file path or executable argument enters the wire protocol.
 
-## Routing and resolver requirements before enabling the driver
+The helper owns the system lock, exclusive nonpersistent TUN and nftables
+egress guard. It keeps the real TUN queue and all marked TCP sockets private.
+The app exchanges IP datagrams over an unnamed Unix packet socket; Xray's
+pinned dialer gets only an unmarked Unix byte stream for TCP to the original
+public endpoint on port 443. The administrator authorizes access to the
+host's tunnel packet stream as well as its route changes. This is not a
+security boundary against root, raw packet injection by an administrator,
+or another program deliberately reconfiguring the kernel firewall.
 
-1. Serialize with a root-owned system lock; discover pre-existing state without
-   updating it. Reject anything outside the supported host model (including
-   competing route policy, conflicting firewall/mark facilities and unknown
-   resolver states). Allocate a unique TUN and owned route tables, rules and
-   firewall objects. Create exclusively, never replace, and track ownership
-   of each successful change before proceeding. A restarted helper must not
-   delete objects it cannot prove belong to Tunvi.
-2. Stage a dual-stack kernel egress guard atomically before exposing any
-   capture routes or resolver settings. Leave loopback and the owned TUN path
-   usable. Do not allow general physical egress: the only IP exception is the
-   private mark **and** original IPv4 TCP endpoint **and** expected uplink.
-   Endpoint sockets need their own validated route lookup and an explicit
-   reject if that route disappears; unmarked traffic to the same endpoint goes
-   to the TUN, never the uplink. Do not add an endpoint `/32` to a global table
-   or rely on IPv4 split-default routes: more-specific routes can bypass those.
-   Capture IPv6 when verified end to end; otherwise block it in the guard.
-   Verify the policy with both address families, existing sockets, and route
-   changes. The guard must stay closed if a capture rule or TUN disappears.
-3. Require `systemd-resolved` and a verified local stub resolver configuration.
-   Set only owned per-link DNS and route-only root (`~.`) via resolved's
-   D-Bus API. Reject other scopes that can win or tie (including more-specific
-   domains, another `~.`, and unsupported local resolver paths); never rewrite
-   `/etc/resolv.conf` or use global resolver settings. Keep the egress guard
-   active if resolved restarts, configuration changes, or a competing scope
-   appears; invalidate verification and tear down on loss of enforcement.
-4. Observe control-peer loss throughout startup and service; roll back every
-   applied step on normal stop, partial setup or peer failure, retaining the
-   egress guard until resolver, link and route restoration are confirmed.
-   Stop relays first. A handed-off TUN fd can keep the device alive after the
-   helper closes its own copy, so teardown must explicitly delete the owned
-   link and verify removal. Helper crash recovery also needs an authoritative
-   ownership/cleanup mechanism (e.g. a supervised owner with protected
-   recovery state); process exits don't automatically remove nftables objects
-   or policy rules. Do not report idle on unknown rollback. None of this
-   kernel lifecycle is implemented by the control codec.
-5. Mark the session connected only after an independent fresh probe travels
-   through the TUN while the requested policy is active. Distinguish the
-   privileged owner lifetime from any UI observer and fence canceled starts.
-   No Russia-bypass mode until explicitly implemented and verified.
+The dual-stack kernel guard is installed atomically *before* capture or DNS.
+Locally generated and forwarded traffic cannot leave on a physical interface
+except the root relay's marked IPv4 TCP flow to the pinned endpoint. Local
+loopback stays available. IPv4 TCP/UDP uses a policy-routed TUN; physical
+IPv6 traffic is dropped, not tunneled. Only the relay has its own route
+table, with an unreachable fallback if its endpoint route disappears. No
+endpoint route is added to the normal route tables. The helper rejects
+competing IP rules, nftables or legacy firewall state, an ambiguous uplink,
+unexpected live links, and unsupported resolver configurations. There is no
+Russia bypass and no always-on kill switch.
 
-Native Linux tests are required before enabling this path: use an isolated
-network namespace, dummy uplink and controlled endpoint and resolver, not a
-developer's host or production network. Verify launch/authorization and
-descriptor permissions, both families and custom route conflicts, resolver
-conflicts/restarts, probe authenticity, repeated/partial startup, peer and
-helper loss, and unrelated network state during and after teardown.
+The resolver must be systemd-resolved, with its local stub at
+`/run/systemd/resolve/stub-resolv.conf`, a supported `hosts:` line in
+`/etc/nsswitch.conf`, no global DNS servers and no existing DNS search or
+route-only domains. The helper configures only DNS and `~.` on the owned
+link, never edits resolver files, and checks the effective scopes and
+resolver owner. A controlled IPv4 DNS resolver is required; it must answer
+`invalid.` with NXDOMAIN over UDP/53 from the VPN server. The app verifies
+that both the exact query and response cross the packet path and has the
+helper verify enforcement before reporting Connected. It refreshes this
+proof, invalidates stale proof, and tears down after sustained probe failure
+or loss of enforcement. It never contacts a public IP-check service.
+
+## Explicit preview installation
+
+Use an approved preview archive for the host architecture, native systemd
+Linux (not WSL), systemd-resolved exposing `DNSEx` and `DNSStubListener`,
+polkit with an active GUI agent, nftables, `/dev/net/tun`, and one active
+ordinary Ethernet/Wi-Fi uplink. Strict IPv4 reverse-path filtering on that
+uplink is unsupported. This deliberately rejects many normal desktop
+networks rather than adapting firewall, DNS, or other owners' settings.
+
+Have an administrator extract the verified archive to a root-owned,
+non-user-writable directory (including its parents) and run
+`linux-install-preview.sh BUNDLE_DIRECTORY CONTROLLED_DNS_IPV4` as root.
+The installer installs the fixed helper, action and recovery timer and
+writes the root-controlled `/etc/tunvi/linux-vpn.enabled` only after
+starting the timer. Start or restart the ordinary desktop app afterwards.
+It does not add setuid bits to the helper or elevate the desktop GUI.
+
+Disconnect before disabling the preview. Stop the app and verify there is
+no pending `/run/tunvi-linux-vpn/session` before removing the opt-in file;
+leave the recovery timer and helper installed if cleanup is unconfirmed.
+The installer refuses to replace an enabled or unrecovered installation.
+
+## Failure and validation
+
+The helper watches peer loss during startup and service, closes all relays,
+and removes only recorded objects on stop or failure. The TUN FD stays in
+the helper so a process crash releases the link; policy rules and nftables
+objects need explicit recovery. A root-only boot-local journal records
+owned identities before mutation. The recovery timer uses the same
+exclusive lock and removes only matching objects. The guard is removed
+last, after routes, link and resolved's per-link state are verified gone.
+If cleanup is unconfirmed, the journal blocks new attempts and the guard
+may continue blocking traffic; never manually flush global firewall or
+routing state. A normal reboot clears these boot-local objects and the
+owner does not restore a prior connection. An app which cannot reconcile
+the owner reports status unavailable, not a clean disconnection.
+
+Portable and unprivileged native tests:
+
+```sh
+go test ./internal/vpn/linux ./cmd/tunvi-linux-helper
+```
+
+With `/dev/net/tun`, test the kernel TUN lifetime and the nftables/routing
+transactions only in a new network namespace on a test machine:
+
+```sh
+sudo unshare --net env TUNVI_TEST_ISOLATED_NETNS=1 \
+  go test ./internal/vpn/linux -run '^Test(OwnedTUN|Policy)InIsolatedNamespace$'
+```
+
+Before enabling beyond the preview, qualify the signed package, active and
+denied polkit launch, resolver conflict and restart, TCP/UDP/DNS and blocked
+IPv6 including established sockets, endpoint pinning, competing route and
+link changes, app/helper loss, partial startup, repeated rollback and update
+retention. Use a dedicated native Linux test host and a controlled Xray/DNS
+endpoint; pointing the preview at a public third-party resolver is not an
+acceptance test.

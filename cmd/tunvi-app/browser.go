@@ -1,3 +1,5 @@
+//go:build !android
+
 package main
 
 import (
@@ -16,6 +18,8 @@ type browser struct {
 	mu     sync.Mutex
 	link   *hyperlink.Hyperlink
 }
+
+func newBrowser(w *app.Window) *browser { return &browser{window: w} }
 
 // attach is called when the native window appears or changes; Android needs it to start other apps.
 func (b *browser) attach(e app.ViewEvent) {

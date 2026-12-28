@@ -1,0 +1,11 @@
+[Unit]
+Description=Recover the Tunvi VPN preview's interrupted network transaction
+After=dbus.service systemd-resolved.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/tunvi-linux-helper --recover
+TimeoutStartSec=15s
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

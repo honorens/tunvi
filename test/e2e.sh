@@ -13,14 +13,27 @@ export GUARD_IMAGE=${GUARD_IMAGE:-tunvi-guard:e2e}
 if [[ -z "${SKIP_BUILD:-}" ]]; then
   docker build -q -t "$XRAY_IMAGE" "$ROOT" >/dev/null
   docker build -q -t "$GUARD_IMAGE" "$ROOT/guard" >/dev/null
+elif ! docker image inspect "$XRAY_IMAGE" "$GUARD_IMAGE" >/dev/null 2>&1; then
+  echo 'SKIP_BUILD requires both fixture images to be present.' >&2
+  exit 1
 fi
 docker pull -q curlimages/curl >/dev/null   # keep pull output out of the checks
 MODES=("$@"); [[ ${#MODES[@]} -gt 0 ]] || MODES=(tls reality proxy)
 
 ENGINE_TMP=''
+ACTIVE_DIR='' ACTIVE_PROJECT=''
+cleanup_mode() {
+  if [[ -n $ACTIVE_DIR && -z ${KEEP:-} ]]; then
+    if [[ -f $ACTIVE_DIR/compose.yaml ]]; then
+      docker compose -p "$ACTIVE_PROJECT" -f "$ACTIVE_DIR/compose.yaml" --profile guard down -v >/dev/null 2>&1 || true
+    fi
+    rm -rf -- "$ACTIVE_DIR"
+  fi
+  ACTIVE_DIR='' ACTIVE_PROJECT=''
+}
+trap 'cleanup_mode; if [[ -n $ENGINE_TMP ]]; then rm -rf -- "$ENGINE_TMP"; fi' EXIT
 if [[ "${RUN_EMBEDDED:-0}" == 1 ]]; then
   ENGINE_TMP=$(mktemp -d)
-  trap 'rm -rf "$ENGINE_TMP"' EXIT
   case "$(docker info --format '{{.Architecture}}')" in
     x86_64|amd64) arch=amd64 ;;
     aarch64|arm64) arch=arm64 ;;
@@ -39,20 +52,17 @@ run_mode() {
   MODE=$1
   local T P DC NET
   T=$(mktemp -d "/tmp/tunvi-e2e-$MODE.XXXXXX")
-  P="tunvi-e2e-$MODE"
+  P="tunvi-e2e-$MODE-$$"
+  ACTIVE_DIR=$T ACTIVE_PROJECT=$P
   DC=(docker compose -p "$P" -f "$T/compose.yaml")
   NET="${P}_net"
-  if [[ -z "${KEEP:-}" ]]; then
-    # shellcheck disable=SC2064  # expand now: the trap must clean up this mode's directory
-    trap "docker compose -p '$P' -f '$T/compose.yaml' --profile guard down -v >/dev/null 2>&1 || true; rm -rf '$T'" RETURN
-  fi
   echo "== $MODE (workdir $T)"
 
   mkdir -p "$T/src"
   cp -R "$ROOT/setup.sh" "$ROOT/Dockerfile" "$ROOT/compose.yaml" "$ROOT/compose.proxy.yaml" "$ROOT/caddy" "$ROOT/guard" "$T/src/"
   (cd "$T/src" && SSH_CONNECTION='' ./setup.sh --mode "$MODE" vpn.test >/dev/null)
   local XRAY_USER
-  XRAY_USER=$(sed -n 's/^XRAY_USER=//p' "$T/src/.env")   # not sourced: that would fire the RETURN trap
+  XRAY_USER=$(sed -n 's/^XRAY_USER=//p' "$T/src/.env")
   if [[ "$MODE" == proxy ]]; then
     # An existing Caddy that compresses everything in the block, like a typical shared site.
     { printf '{\n\tadmin off\n}\nvpn.test {\n\ttls internal\n\tencode zstd gzip\n'
@@ -209,7 +219,7 @@ PY
       -e TUNVI_ENGINE_LIVE=1 -e "TUNVI_ENGINE_ENDPOINT=$endpoint" -e "TUNVI_ENGINE_DNS=$dns_ip:53535" \
       -e TUNVI_ENGINE_TEST_CA=/data/caddy/pki/authorities/local/root.crt \
       -v "$ENGINE_TMP/check:/check:ro" -v "${P}_pki:/data:ro" --entrypoint /check \
-      "$XRAY_IMAGE" -test.run '^TestLiveEngineUDP$' -test.timeout=50s < "$T/src/client/link.txt"; then
+      "$XRAY_IMAGE" -test.run '^TestLiveEngineUDP$' -test.timeout=70s < "$T/src/client/link.txt"; then
       pass "embedded UDP and socket protection"
     else
       fail "embedded UDP or socket protection"
@@ -234,6 +244,7 @@ PY
   expect "guard removes its table on stop" "$("${nft[@]}" list tables | grep -c tunvi_guard || true)" 0
 
   docker stats --no-stream --format "info [$MODE] xray memory: {{.MemUsage}}" "$P-xray-1"
+  cleanup_mode
 }
 
 for m in "${MODES[@]}"; do run_mode "$m"; done

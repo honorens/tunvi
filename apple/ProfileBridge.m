@@ -1,5 +1,5 @@
 #import "TunviProfile.h"
-#import "TunviVPN.h"
+#import "../cmd/tunvi-app/TunviVPN.h"
 
 @import AVFoundation;
 @import ImageIO;
@@ -7,6 +7,10 @@
 @import UIKit;
 @import UniformTypeIdentifiers;
 @import Vision;
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static const NSUInteger MaxImageBytes = 16 * 1024 * 1024;
 static const NSUInteger MaxSourcePixels = 64 * 1000 * 1000;
@@ -19,6 +23,7 @@ static void Reply(TunviProfileCompletion completion, uint64_t requestID, TunviPr
 
 // Go validates the full profile. Never hand it unbounded or ambiguous text.
 static NSString *Candidate(NSString *value) {
+    if (![value isKindOfClass:NSString.class]) return nil;
     NSString *link = [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSUInteger length = [link lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     const char *bytes = length <= TunviVPNMaxProfileBytes ? link.UTF8String : NULL;
@@ -126,18 +131,25 @@ static NSString *ScanImage(CGImageRef image) {
 }
 
 static NSData *ReadImage(NSURL *url) {
-    NSNumber *regular = nil;
-    if (![url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL] || !regular.boolValue) {
+    const char *path = url.fileSystemRepresentation;
+    if (path == NULL) return nil;
+    // Validate the opened file, not a separately resolved path. A provider
+    // must not turn a raced link or named pipe into a blocking image read.
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) {
         return nil;
     }
-    NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:url error:NULL];
-    if (file == nil) {
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size > (off_t)MaxImageBytes) {
+        close(fd);
         return nil;
     }
+    NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
     NSMutableData *bytes = [NSMutableData new];
     while (bytes.length <= MaxImageBytes) {
-        NSData *chunk = [file readDataUpToLength:MIN(64 * 1024, MaxImageBytes + 1 - bytes.length) error:NULL];
-        if (chunk == nil) {
+        NSError *error = nil;
+        NSData *chunk = [file readDataUpToLength:MIN(64 * 1024, MaxImageBytes + 1 - bytes.length) error:&error];
+        if (error != nil) {
             bytes = nil;
             break;
         }
@@ -266,12 +278,14 @@ static BOOL ImageWorkerBusy;
 - (void)afterDismiss:(dispatch_block_t)action {
     if (self.onDismiss != nil) {
         self.onDismiss = action;
-    } else if (self.picker.presentingViewController != nil && self.picker.viewIfLoaded.window != nil &&
-               !self.picker.isBeingDismissed) {
+    } else if (self.picker.presentingViewController != nil && self.picker.viewIfLoaded.window != nil) {
         self.onDismiss = action;
-        [self.picker dismissViewControllerAnimated:YES completion:^{
+        if (!self.picker.isBeingDismissed) {
+            [self.picker dismissViewControllerAnimated:YES completion:^{ [self didDismiss]; }];
+        } else if (![self.picker.transitionCoordinator animateAlongsideTransition:nil
+                completion:^(id<UIViewControllerTransitionCoordinatorContext> context) { [self didDismiss]; }]) {
             [self didDismiss];
-        }];
+        }
     } else {
         self.picker = nil;
         action();
@@ -287,7 +301,7 @@ static BOOL ImageWorkerBusy;
     self.coordinator = nil;
     [self afterDismiss:^{
         [NSNotificationCenter.defaultCenter removeObserver:self];
-        ActivePicker = nil;
+        if (ActivePicker == self) ActivePicker = nil;
         Reply(self.completion, self.requestID, code, link);
     }];
 }
@@ -317,14 +331,9 @@ static BOOL ImageWorkerBusy;
     if (self.finishing) {
         return;
     }
-    if (self.scene.activationState == UISceneActivationStateForegroundInactive) {
+    if (self.scene.activationState != UISceneActivationStateForegroundActive) {
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(sceneActivated:)
                                                    name:UISceneDidActivateNotification object:self.scene];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            if (self.picker == nil && !self.processing) {
-                [self finish:TunviProfileUnavailable link:nil];
-            }
-        });
         return;
     }
     UIImagePickerController *picker = [UIImagePickerController new];
@@ -447,7 +456,9 @@ static BOOL ImageWorkerBusy;
 }
 
 - (void)presentationControllerDidDismiss:(UIPresentationController *)controller {
-    if (!self.processing) {
+    if (self.onDismiss != nil) {
+        [self didDismiss];
+    } else if (!self.processing) {
         [self finish:TunviProfileCanceled link:nil];
     }
 }

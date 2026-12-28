@@ -19,6 +19,14 @@ import (
 
 func (a *App) rows(gtx layout.Context) []layout.Widget {
 	switch a.screen {
+	case screenWelcome:
+		return a.welcomeScreen(gtx)
+	case screenExternal:
+		return a.externalScreen()
+	case screenOptions:
+		return a.optionsScreen()
+	case screenServerSettings:
+		return a.serverSettingsScreen()
 	case screenConfirm:
 		return a.confirmScreen()
 	case screenWork:
@@ -27,82 +35,92 @@ func (a *App) rows(gtx layout.Context) []layout.Widget {
 		return a.doneScreen(gtx)
 	case screenProblem:
 		return a.problemScreen(gtx)
-	case screenVPN:
-		return a.vpnScreen()
+	case screenImport:
+		return a.importScreen()
+	case screenServers:
+		return a.serversScreen()
+	case screenHelp:
+		return a.helpScreen()
+	case screenPreferences:
+		return a.preferencesScreen()
 	}
 	return a.formScreen()
 }
 
 func (a *App) formScreen() []layout.Widget {
 	th := a.theme
-	on := func(f *field) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions { return f.Layout(gtx, th) }
-	}
-	rows := []layout.Widget{
-		title(th, "Your own VPN server").Layout,
-		gap(22),
-		on(&a.server), gap(18),
-		on(&a.password), gap(18),
-		on(&a.domain), gap(8),
+	return []layout.Widget{
+		a.backTitle("New VPN", "Back to start", a.toolbarIcon(&a.formImport, a.importLabel(), a.importGlyph())), gap(12),
+		a.fieldRow(&a.server), gap(13),
+		a.fieldRow(&a.password), gap(13),
+		a.fieldRow(&a.domain), gap(12),
 		func(gtx layout.Context) layout.Dimensions {
-			label := "More options"
-			if a.showMore {
-				label = "Fewer options"
-			}
-			return textButton(gtx, th, &a.more, label)
+			return signButton(gtx, th, &a.start, a.tr("Set up my server"))
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return textButton(gtx, th, &a.more, a.tr("More options"))
 		},
 	}
-	if a.showMore {
-		rows = append(rows, gap(8),
-			on(&a.user), gap(18),
-			on(&a.key), gap(18),
-			func(gtx layout.Context) layout.Dimensions {
-				return option(gtx, th, &a.reality, "Reality mode", "Hides the VPN better from strict networks.")
-			}, gap(16),
-			func(gtx layout.Context) layout.Dimensions {
-				return option(gtx, th, &a.allowRU, "Allow Russian sites", "By default the server blocks these destinations.")
-			}, gap(16),
-			func(gtx layout.Context) layout.Dimensions {
-				return option(gtx, th, &a.replace, "Replace the existing setup", "Creates a new link. Links you already shared stop working.")
-			}, gap(16),
-		)
+}
+
+func (a *App) fieldRow(f *field) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions { return f.Layout(gtx, a.theme, a.tr) }
+}
+
+func (a *App) optionsScreen() []layout.Widget {
+	return []layout.Widget{
+		a.backTitle("More options", "Back to server setup"), gap(14),
+		a.fieldRow(&a.user), gap(14),
+		a.fieldRow(&a.key), gap(18),
+		func(gtx layout.Context) layout.Dimensions {
+			return choiceCard(gtx, a.theme, &a.serverSettings, a.tr("VPN settings"),
+				a.tr("Change the connection mode or replace an old link."), tunnelGlyph, false)
+		},
 	}
-	rows = append(rows, gap(6), func(gtx layout.Context) layout.Dimensions {
-		return signButton(gtx, th, &a.start, "Set up my server")
-	})
-	if a.opts.VPN != nil {
-		rows = append(rows, gap(6), func(gtx layout.Context) layout.Dimensions {
-			return textButton(gtx, th, &a.vpn.open, "Connect to an existing server")
-		})
+}
+
+func (a *App) serverSettingsScreen() []layout.Widget {
+	th := a.theme
+	return []layout.Widget{
+		a.backTitle("VPN settings", "Back to more options"), gap(16),
+		func(gtx layout.Context) layout.Dimensions {
+			return option(gtx, th, &a.reality, a.tr("Reality mode"), a.tr("Hides the VPN better from strict networks."))
+		}, gap(20),
+		func(gtx layout.Context) layout.Dimensions {
+			return option(gtx, th, &a.allowRU, a.tr("Allow Russian sites"), a.tr("By default the server blocks these destinations."))
+		}, gap(20),
+		func(gtx layout.Context) layout.Dimensions {
+			return option(gtx, th, &a.replace, a.tr("Replace the existing setup"), a.tr("Creates a new link. Links you already shared stop working."))
+		},
 	}
-	return rows
 }
 
 func (a *App) confirmScreen() []layout.Widget {
 	th, i := a.theme, a.inspection
-	rows := []layout.Widget{title(th, "Is this your server?").Layout, gap(18)}
+	rows := []layout.Widget{title(th, a.tr("Is this your server?")).Layout, gap(18)}
 	if i.Known {
-		rows = []layout.Widget{title(th, "Check your domain").Layout, gap(18)}
+		rows = []layout.Widget{title(th, a.tr("Check your domain")).Layout, gap(18)}
 	} else {
 		rows = append(rows,
 			func(gtx layout.Context) layout.Dimensions {
-				return panel(gtx, surface, outline, 18, func(gtx layout.Context) layout.Dimensions {
+				p := colors(th)
+				return panel(gtx, p.surface, p.outline, 18, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(strong(th, i.Request.Target()).Layout),
 						layout.Rigid(gap(10)),
-						layout.Rigid(hint(th, "Fingerprint").Layout),
+						layout.Rigid(hint(th, a.tr("Fingerprint")).Layout),
 						layout.Rigid(selectable(code(th, i.Fingerprint, 14), &a.fingerprint).Layout),
 					)
 				})
 			}, gap(14),
-			hint(th, "You connect to this server for the first time. If your hosting provider shows a fingerprint (ED25519), compare it with this one.").Layout,
+			hint(th, a.tr("You connect to this server for the first time. If your hosting provider shows a fingerprint (ED25519), compare it with this one.")).Layout,
 			gap(18),
 		)
 	}
 	if i.DNS != nil {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return notice(gtx, th, sodium, i.DNS.Title, i.DNS.Fix)
+			return notice(gtx, th, colors(th).accentInk, a.tr(i.DNS.Title), a.tr(i.DNS.Fix))
 		}, gap(18))
 	}
 	return append(rows,
@@ -111,22 +129,20 @@ func (a *App) confirmScreen() []layout.Widget {
 			if i.DNS != nil {
 				label = "Continue anyway"
 			}
-			return signButton(gtx, th, &a.accept, label)
+			return signButton(gtx, th, &a.accept, a.tr(label))
 		}, gap(4),
-		func(gtx layout.Context) layout.Dimensions { return textButton(gtx, th, &a.back, "Go back") },
+		a.secondaryButton(&a.back, "Go back"),
 	)
 }
 
 func (a *App) workScreen(gtx layout.Context) []layout.Widget {
 	th := a.theme
 	rows := []layout.Widget{
-		title(th, "Building your tunnel").Layout, gap(6),
-		hint(th, "This usually takes two to five minutes. Keep the app open.").Layout, gap(14),
+		title(th, a.tr("Building your tunnel")).Layout, gap(6),
+		hint(th, a.tr("This usually takes two to five minutes. Keep the app open.")).Layout, gap(14),
 	}
 	rows = append(rows, a.stepRows(gtx, lampOn)...)
-	rows = append(rows, gap(6), func(gtx layout.Context) layout.Dimensions {
-		return textButton(gtx, th, &a.stop, "Cancel")
-	})
+	rows = append(rows, gap(6), a.secondaryButton(&a.stop, "Cancel"))
 	return rows
 }
 
@@ -145,7 +161,7 @@ func (a *App) stepRows(gtx layout.Context, current lamp) []layout.Widget {
 			}
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return stepRow(gtx, a.theme, state, s.Title(), detail)
+			return stepRow(gtx, a.theme, state, a.tr(s.Title()), detail)
 		})
 	}
 	return rows
@@ -153,12 +169,12 @@ func (a *App) stepRows(gtx layout.Context, current lamp) []layout.Widget {
 
 func (a *App) doneScreen(gtx layout.Context) []layout.Widget {
 	th, res := a.theme, a.result
-	rows := []layout.Widget{title(th, "Your VPN server is ready").Layout, gap(16)}
+	rows := []layout.Widget{title(th, a.tr("Your VPN server is ready")).Layout, gap(16)}
 	if res.Warning != nil {
 		rows = []layout.Widget{
-			title(th, "Almost there").Layout, gap(14),
+			title(th, a.tr("Almost there")).Layout, gap(14),
 			func(gtx layout.Context) layout.Dimensions {
-				return notice(gtx, th, sodium, res.Warning.Title, res.Warning.Fix)
+				return notice(gtx, th, colors(th).accentInk, a.tr(res.Warning.Title), a.tr(res.Warning.Fix))
 			}, gap(18),
 		}
 	}
@@ -167,9 +183,12 @@ func (a *App) doneScreen(gtx layout.Context) []layout.Widget {
 		next = "Then copy the link, choose “Import from clipboard” in the app and connect. Other devices can scan the code."
 	}
 	if a.opts.VPN != nil {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return signButton(gtx, th, &a.vpn.fromResult, "Connect on this device")
-		}, gap(18))
+		s := a.vpnSnapshot()
+		if a.vpn.canConnect(s) && !a.vpn.vaultBusy {
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				return signButton(gtx, th, &a.vpn.fromResult, a.tr("Connect on this device"))
+			}, gap(18))
+		}
 		next = "On another device, import the link or scan the QR code. You don't need to set up the server again."
 	}
 	rows = append(rows,
@@ -177,25 +196,23 @@ func (a *App) doneScreen(gtx layout.Context) []layout.Widget {
 		func(gtx layout.Context) layout.Dimensions {
 			return signButton(gtx, th, &a.copyLink, a.copyLabel(gtx, "Copy the link"))
 		}, gap(22),
-		strong(th, "No VPN app yet? Get one:").Layout, gap(10),
+		strong(th, a.tr("No VPN app yet? Get one:")).Layout, gap(10),
 	)
 	for i, c := range a.opts.Clients {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return linkCard(gtx, th, &a.clients[i], c.Name, "for "+c.Device)
+			return linkCard(gtx, th, &a.clients[i], c.Name, a.tr("for")+" "+a.tr(c.Device), a.tr("Download →"))
 		}, gap(8))
 	}
 	if a.openByHand != "" {
 		rows = append(rows,
-			hint(th, "The browser did not open. Go to this address yourself:").Layout,
+			hint(th, a.tr("The browser did not open. Go to this address yourself:")).Layout,
 			selectable(code(th, a.openByHand, 13), &a.linkText).Layout, gap(8))
 	}
 	return append(rows,
-		gap(6), body(th, next).Layout, gap(14),
-		hint(th, "Anyone with this link can use your server, so share it only privately. To see it again, set up the same server once more: nothing changes on it.").Layout,
+		gap(6), body(th, a.tr(next)).Layout, gap(14),
+		hint(th, a.tr("Anyone with this link can use your server, so share it only privately. To see it again, set up the same server once more: nothing changes on it.")).Layout,
 		gap(4),
-		func(gtx layout.Context) layout.Dimensions {
-			return textButton(gtx, th, &a.back, "Set up another server")
-		},
+		a.secondaryButton(&a.back, "Set up another server"),
 	)
 }
 
@@ -211,22 +228,25 @@ func (a *App) exitSign(gtx layout.Context) layout.Dimensions {
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(gap(14)),
-			layout.Rigid(a.qrCode),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return qrCode(gtx, a.qr) }),
 		)
 	})
 }
 
-func (a *App) qrCode(gtx layout.Context) layout.Dimensions {
-	modules := a.qr.Size().X
+func qrCode(gtx layout.Context, qr paint.ImageOp) layout.Dimensions {
+	modules := qr.Size().X
 	quiet := 4 // light modules around the code, required by the standard
 	// Whole pixels per module keep the code sharp and easy to scan.
-	scale := max(min(gtx.Constraints.Max.X, gtx.Dp(300))/(modules+2*quiet), 1)
+	scale := min(gtx.Constraints.Max.X, gtx.Dp(300)) / (modules + 2*quiet)
+	if scale == 0 || modules == 0 {
+		return layout.Dimensions{}
+	}
 	size := scale * (modules + 2*quiet)
 	rounded(gtx, image.Pt(size, size), 6, white)
 	defer op.Offset(image.Pt(scale*quiet, scale*quiet)).Push(gtx.Ops).Pop()
 	defer clip.Rect{Max: image.Pt(scale*modules, scale*modules)}.Push(gtx.Ops).Pop()
 	defer op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(float32(scale), float32(scale)))).Push(gtx.Ops).Pop()
-	a.qr.Add(gtx.Ops)
+	qr.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 	return layout.Dimensions{Size: image.Pt(size, size)}
 }
@@ -234,12 +254,19 @@ func (a *App) qrCode(gtx layout.Context) layout.Dimensions {
 func (a *App) problemScreen(gtx layout.Context) []layout.Widget {
 	th, p := a.theme, a.problem
 	rows := []layout.Widget{
-		title(th, "The tunnel is blocked").Layout, gap(16),
-		func(gtx layout.Context) layout.Dimensions { return notice(gtx, th, alarm, p.Title, p.Fix) },
+		title(th, a.tr("The tunnel is blocked")).Layout, gap(16),
+		func(gtx layout.Context) layout.Dimensions {
+			return notice(gtx, th, colors(th).danger, a.tr(p.Title), a.tr(p.Fix))
+		},
 		gap(18),
-		func(gtx layout.Context) layout.Dimensions { return signButton(gtx, th, &a.back, "Change the details") },
+		func(gtx layout.Context) layout.Dimensions {
+			return signButton(gtx, th, &a.back, a.tr("Change the details"))
+		},
 		gap(4),
-		func(gtx layout.Context) layout.Dimensions { return textButton(gtx, th, &a.again, "Try again") },
+		a.secondaryButton(&a.again, "Try again"),
+	}
+	if p.Code == deploy.CodeExists {
+		rows = append(rows, a.secondaryButton(&a.serverSettings, "Review VPN settings"))
 	}
 	if len(a.log) == 0 {
 		return rows
@@ -249,13 +276,13 @@ func (a *App) problemScreen(gtx layout.Context) []layout.Widget {
 		if a.showDetails {
 			label = "Hide technical details"
 		}
-		return textButton(gtx, th, &a.details, label)
+		return textButton(gtx, th, &a.details, a.tr(label))
 	})
 	if a.showDetails {
 		// The end of the log is what explains the failure.
 		lines := a.log[max(0, len(a.log)-30):]
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return a.box(gtx, surface, selectable(code(th, strings.Join(lines, "\n"), 12), &a.logText).Layout)
+			return a.box(gtx, colors(th).surface, selectable(code(th, strings.Join(lines, "\n"), 12), &a.logText).Layout)
 		}, func(gtx layout.Context) layout.Dimensions {
 			return textButton(gtx, th, &a.copyLog, a.copyLabel(gtx, "Copy the details"))
 		})

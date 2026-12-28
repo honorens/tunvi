@@ -1,4 +1,4 @@
-//go:build !ios && !android
+//go:build !darwin && !linux && !windows
 
 package main
 

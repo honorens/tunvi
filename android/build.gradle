@@ -28,8 +28,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    if (providers.gradleProperty('vpnPreview').orElse('false').get().toBoolean()) {
-        buildTypes.debug.applicationIdSuffix = '.preview'
+    buildTypes {
+        debug {
+            if (providers.gradleProperty('vpnPreview').orElse('false').get().toBoolean()) {
+                applicationIdSuffix = '.preview'
+            }
+        }
+        release {
+            // Java entry points and callbacks are looked up by name from JNI.
+            minifyEnabled = false
+            if (providers.gradleProperty('androidDebugSigning').orElse('false').get().toBoolean()) {
+                signingConfig = signingConfigs.debug
+            }
+        }
     }
 
     def vpnNotices = providers.gradleProperty('vpnNotices')
@@ -47,3 +58,5 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'junit:junit:4.13.2'
 }
+
+apply from: 'notices.gradle'

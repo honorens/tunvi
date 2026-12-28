@@ -37,6 +37,10 @@ final class VpnLease {
         if (matches(request) && !adopted) finish(request, failure);
     }
 
+    synchronized void timeout(String request, int phase) {
+        if (state == phase) expireIfUnadopted(request, TIMEOUT);
+    }
+
     synchronized boolean running(String request) {
         return matches(request) && adopted && state != DISCONNECTING;
     }

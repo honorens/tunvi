@@ -1,8 +1,19 @@
 # Connect your devices
 
-Stable Tunvi builds export a connection link and QR for the clients below.
-The [embedded VPN development preview](vpn-preview.md) is not a replacement
-for these instructions or a supported release.
+## Someone sent you a code
+
+1. Save the picture from your conversation. In Tunvi choose **Import QR code** →
+   **Choose QR photo**. If the code is on another screen, use **Scan with camera** on your phone.
+   For a text link, select **Paste a link** instead.
+2. Check the server name. Importing alone does not start a connection.
+3. Press **Connect** and approve the device's VPN prompt. The same button now disconnects.
+   Use **Servers** to switch profiles when disconnected or to remember one on this device.
+   Use the gear to change language or appearance.
+
+## If you see “Use a VPN app”
+
+This build has no active system tunnel component. Copy the link to a compatible client below.
+The [native client notes](vpn-preview.md) explain the differences between packages.
 
 | Device | App | Import |
 |---|---|---|

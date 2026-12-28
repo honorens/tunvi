@@ -1,7 +1,13 @@
+//go:build darwin && !ios
+
 #import "TunviVPN.h"
 #import "TunnelCredential.h"
 
 @import NetworkExtension;
+#if TARGET_OS_OSX
+#import "CredentialIPC.h"
+#import "SystemExtension.h"
+#endif
 
 static const int64_t StartupNanos = 50 * NSEC_PER_SEC;
 
@@ -9,7 +15,42 @@ typedef void (^SnapshotReply)(int32_t state, TunviVPNCode code, BOOL verified);
 typedef void (^LoadReply)(NETunnelProviderManager *manager, TunviVPNCode code);
 
 static NSString *ProviderIdentifier(void) {
-    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"TunviPacketProviderIdentifier"];
+    id identifier = [NSBundle.mainBundle objectForInfoDictionaryKey:@"TunviPacketProviderIdentifier"];
+    return [identifier isEqual:@"io.github.honorens.tunvi.packet"] ? identifier : nil;
+}
+
+int32_t TunviVPNAvailable(void) {
+    @autoreleasepool {
+        NSString *identifier = ProviderIdentifier();
+        if (identifier == nil) return 0;
+#if TARGET_OS_OSX
+        return TunviSystemExtensionAvailable(identifier);
+#else
+        NSURL *url = [NSBundle.mainBundle.builtInPlugInsURL
+            URLByAppendingPathComponent:@"TunviPacketTunnel.appex" isDirectory:YES];
+        NSBundle *extension = url == nil ? nil : [NSBundle bundleWithURL:url];
+        id group = [NSBundle.mainBundle objectForInfoDictionaryKey:@"TunviKeychainAccessGroup"];
+        return [extension.bundleIdentifier isEqualToString:identifier] &&
+            [group isEqual:[extension objectForInfoDictionaryKey:@"TunviKeychainAccessGroup"]] &&
+            TunviCredentialAvailable();
+#endif
+    }
+}
+
+static void StageCredential(NSString *attempt, NSData *link, void (^reply)(BOOL)) {
+#if TARGET_OS_OSX
+    TunviCredentialIPCStage(attempt, link, reply);
+#else
+    reply(TunviStoreCredential(attempt, link));
+#endif
+}
+
+static void RevokeCredential(NSString *attempt, void (^reply)(BOOL)) {
+#if TARGET_OS_OSX
+    TunviCredentialIPCRevoke(attempt, reply);
+#else
+    reply(TunviDeleteCredential(attempt));
+#endif
 }
 
 static BOOL Down(NEVPNStatus status) {
@@ -17,7 +58,9 @@ static BOOL Down(NEVPNStatus status) {
 }
 
 static NSString *Attempt(NETunnelProviderManager *manager) {
-    NETunnelProviderProtocol *protocol = (NETunnelProviderProtocol *)manager.protocolConfiguration;
+    NEVPNProtocol *configuration = manager.protocolConfiguration;
+    if (![configuration isKindOfClass:NETunnelProviderProtocol.class]) return nil;
+    NETunnelProviderProtocol *protocol = (NETunnelProviderProtocol *)configuration;
     id value = protocol.providerConfiguration[TunviAttemptKey];
     return TunviValidAttempt(value) ? value : nil;
 }
@@ -62,11 +105,17 @@ static void LoadOwned(LoadReply reply) {
 @interface TunviStart : NSObject
 @property(nonatomic, copy) NSString *attempt;
 @property(nonatomic, strong) NSData *link;
-@property(nonatomic, strong) NSDate *deadline;
+@property(nonatomic) NSTimeInterval deadline;
+@property(nonatomic) NSTimeInterval handoffExpires;
 @property(nonatomic, strong) NETunnelProviderManager *manager;
+@property(nonatomic, strong) id activation;
 @property(nonatomic) BOOL submitted;
 @property(nonatomic) BOOL canceled;
 @property(nonatomic) BOOL sawActive;
+@property(nonatomic) BOOL revoking;
+@property(nonatomic) BOOL revoked;
+@property(nonatomic) BOOL stopIssued;
+@property(nonatomic) TunviVPNCode failure;
 @end
 
 @implementation TunviStart
@@ -80,6 +129,7 @@ static void LoadOwned(LoadReply reply) {
 @property(nonatomic, copy) NSString *cancelAttempt;
 @property(nonatomic, copy) NSString *stoppingAttempt;
 @property(nonatomic, copy) NSString *clearedAttempt;
+@property(nonatomic, copy) NSString *verifiedAttempt;
 @property(nonatomic) TunviVPNCode failure;
 @property(nonatomic) NSUInteger epoch;
 - (void)query:(SnapshotReply)reply;
@@ -89,37 +139,50 @@ static void LoadOwned(LoadReply reply) {
 
 @implementation TunviManager
 
-- (BOOL)revoke:(NSString *)attempt {
-    if ([self.clearedAttempt isEqualToString:attempt]) {
-        return YES;
-    }
-    if (!TunviDeleteCredential(attempt)) {
-        return NO;
-    }
-    self.clearedAttempt = attempt;
-    return YES;
-}
-
 - (void)finishStart:(TunviStart *)attempt code:(TunviVPNCode)code {
-    if (self.start != attempt) {
+    if (attempt == nil || self.start != attempt) {
         return;
     }
+    attempt.activation = nil;
+    attempt.link = nil;
     self.start = nil;
     if (code != TunviVPNOK) {
         self.failure = code;
     }
 }
 
-- (void)stopStart:(TunviStart *)attempt {
+- (void)stopStart:(TunviStart *)attempt code:(TunviVPNCode)code {
     attempt.canceled = YES;
     attempt.link = nil;
-    if (attempt.submitted) {
-        // Revoke the handoff before asking the OS to stop. If the OS hasn't
-        // launched the provider yet it cannot start using this attempt.
-        [self revoke:attempt.attempt];
-        self.stoppingAttempt = attempt.attempt;
-        [attempt.manager.connection stopVPNTunnel];
+    if (code != TunviVPNOK) attempt.failure = code;
+    if (attempt.activation != nil) {
+        // Activation itself can complete later; no preferences or handoff
+        // have been touched. The detached callback cannot start a tunnel.
+        [self finishStart:attempt code:attempt.failure];
+        return;
     }
+    if (attempt.handoffExpires == 0 || attempt.revoking || attempt.revoked) return;
+    attempt.revoking = YES;
+    void (^finishRevoke)(BOOL) = ^(BOOL ok) {
+        attempt.revoking = NO;
+        attempt.revoked = ok;
+        if (ok) self.clearedAttempt = attempt.attempt;
+        // Stop even if the credential service is unavailable. Do not
+        // confirm rollback until revocation (or bounded expiry) and OS down.
+        if (attempt.submitted && !attempt.stopIssued) {
+            attempt.stopIssued = YES;
+            self.stoppingAttempt = attempt.attempt;
+            [attempt.manager.connection stopVPNTunnel];
+        }
+        if (!attempt.submitted && ok) [self finishStart:attempt code:attempt.failure];
+    };
+#if TARGET_OS_OSX
+    if (TunviMonotonicTime() >= attempt.handoffExpires) {
+        finishRevoke(YES); // A staged record is guaranteed to have expired.
+        return;
+    }
+#endif
+    RevokeCredential(attempt.attempt, finishRevoke);
 }
 
 - (void)persistStart:(TunviStart *)attempt manager:(NETunnelProviderManager *)manager {
@@ -145,9 +208,9 @@ static void LoadOwned(LoadReply reply) {
     manager.enabled = YES;
     manager.onDemandEnabled = NO;
     manager.onDemandRules = nil;
-    [manager saveToPreferencesWithCompletionHandler:^(NSError *error) {
-        if (self.start != attempt || attempt.canceled || attempt.deadline.timeIntervalSinceNow <= 0) {
-            [self finishStart:attempt code:attempt.canceled ? TunviVPNOK : TunviVPNTimeout];
+    void (^saved)(NSError *) = ^(NSError *error) {
+        if (self.start != attempt || attempt.canceled || TunviMonotonicTime() >= attempt.deadline) {
+            [self finishStart:attempt code:attempt.canceled ? attempt.failure : TunviVPNTimeout];
             return;
         }
         if (error != nil) {
@@ -155,8 +218,8 @@ static void LoadOwned(LoadReply reply) {
             return;
         }
         LoadOwned(^(NETunnelProviderManager *fresh, TunviVPNCode code) {
-            if (self.start != attempt || attempt.canceled || attempt.deadline.timeIntervalSinceNow <= 0) {
-                [self finishStart:attempt code:attempt.canceled ? TunviVPNOK : TunviVPNTimeout];
+            if (self.start != attempt || attempt.canceled || TunviMonotonicTime() >= attempt.deadline) {
+                [self finishStart:attempt code:attempt.canceled ? attempt.failure : TunviVPNTimeout];
                 return;
             }
             if (code != TunviVPNOK || ![Attempt(fresh) isEqualToString:attempt.attempt] ||
@@ -165,29 +228,38 @@ static void LoadOwned(LoadReply reply) {
                 [self finishStart:attempt code:TunviVPNConnectFailed];
                 return;
             }
-            if (!TunviStoreCredential(attempt.attempt, attempt.link)) {
-                [self finishStart:attempt code:TunviVPNPermissionDenied];
-                return;
-            }
-            attempt.link = nil;
-            NETunnelProviderSession *session = (NETunnelProviderSession *)fresh.connection;
             attempt.manager = fresh;
-            BOOL started = [session startTunnelWithOptions:@{
-                TunviAttemptKey: attempt.attempt,
-                TunviDeadlineKey: @(attempt.deadline.timeIntervalSince1970),
-            } andReturnError:NULL];
-            if (!started) {
-                [self revoke:attempt.attempt];
-                [self finishStart:attempt code:TunviVPNConnectFailed];
-                return;
-            }
-            attempt.submitted = YES;
+            // On macOS the transfer request is valid for at most 5 seconds
+            // and an accepted stage expires at most 50 seconds after receipt.
+            attempt.handoffExpires = TunviMonotonicTime() + 55;
+            NSData *link = attempt.link;
+            attempt.link = nil;
+            StageCredential(attempt.attempt, link, ^(BOOL staged) {
+                if (self.start != attempt || attempt.canceled) return;
+                if (!staged || TunviMonotonicTime() >= attempt.deadline) {
+                    [self stopStart:attempt code:staged ? TunviVPNTimeout : TunviVPNPermissionDenied];
+                    return;
+                }
+                NETunnelProviderSession *session = (NETunnelProviderSession *)fresh.connection;
+                BOOL started = Down(session.status) && [session startTunnelWithOptions:@{
+                    TunviAttemptKey: attempt.attempt,
+                    TunviDeadlineKey: @(attempt.deadline),
+                } andReturnError:NULL];
+                if (!started) {
+                    [self stopStart:attempt code:TunviVPNConnectFailed];
+                    return;
+                }
+                attempt.submitted = YES;
+            });
         });
+    };
+    [manager saveToPreferencesWithCompletionHandler:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{ saved(error); });
     }];
 }
 
 - (void)connect:(NSData *)link policy:(int32_t)policy reply:(SnapshotReply)reply {
-    if (link.length == 0 || link.length > TunviVPNMaxProfileBytes) {
+    if (link.length == 0 || link.length > TunviVPNMaxProfileBytes || memchr(link.bytes, 0, link.length) != NULL) {
         reply(-1, TunviVPNInvalidProfile, NO);
         return;
     }
@@ -206,7 +278,7 @@ static void LoadOwned(LoadReply reply) {
     TunviStart *attempt = [TunviStart new];
     attempt.attempt = NSUUID.UUID.UUIDString;
     attempt.link = link;
-    attempt.deadline = [NSDate dateWithTimeIntervalSinceNow:(double)StartupNanos / NSEC_PER_SEC];
+    attempt.deadline = TunviMonotonicTime() + (NSTimeInterval)StartupNanos / NSEC_PER_SEC;
     self.start = attempt;
     self.cancelAttempt = attempt.attempt;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, StartupNanos), dispatch_get_main_queue(), ^{
@@ -218,18 +290,17 @@ static void LoadOwned(LoadReply reply) {
                 [self finishStart:attempt code:TunviVPNOK];
                 return;
             }
-            self.failure = TunviVPNTimeout;
             self.epoch++;
-            [self stopStart:attempt];
+            [self stopStart:attempt code:TunviVPNTimeout];
         }
     });
     LoadOwned(^(NETunnelProviderManager *manager, TunviVPNCode code) {
         if (self.start != attempt || attempt.canceled) {
-            [self finishStart:attempt code:TunviVPNOK];
+            [self finishStart:attempt code:attempt.failure];
             reply(-1, TunviVPNOK, NO);
             return;
         }
-        if (attempt.deadline.timeIntervalSinceNow <= 0) {
+        if (TunviMonotonicTime() >= attempt.deadline) {
             [self finishStart:attempt code:TunviVPNTimeout];
             reply(-1, TunviVPNTimeout, NO);
             return;
@@ -239,12 +310,35 @@ static void LoadOwned(LoadReply reply) {
             reply(-1, code != TunviVPNOK ? code : TunviVPNBusy, NO);
             return;
         }
+#if TARGET_OS_IOS
         if (!TunviClearCredentials()) {
             [self finishStart:attempt code:TunviVPNOK];
             reply(-1, TunviVPNPermissionDenied, NO);
             return;
         }
         [self persistStart:attempt manager:manager];
+#else
+        __weak TunviStart *weakAttempt = attempt;
+        attempt.activation = TunviActivateSystemExtension(ProviderIdentifier(), ^(TunviVPNCode activationCode) {
+            TunviStart *current = weakAttempt;
+            if (current == nil || self.start != current || current.canceled) return;
+            current.activation = nil;
+            if (activationCode != TunviVPNOK || TunviMonotonicTime() >= current.deadline) {
+                [self finishStart:current code:activationCode == TunviVPNOK ? TunviVPNTimeout : activationCode];
+                return;
+            }
+            // Preferences may have changed while waiting for approval.
+            LoadOwned(^(NETunnelProviderManager *fresh, TunviVPNCode loadCode) {
+                if (self.start != current || current.canceled || TunviMonotonicTime() >= current.deadline) {
+                    [self finishStart:current code:current.canceled ? current.failure : TunviVPNTimeout];
+                } else if (loadCode != TunviVPNOK || (fresh != nil && !Down(fresh.connection.status))) {
+                    [self finishStart:current code:loadCode != TunviVPNOK ? loadCode : TunviVPNBusy];
+                } else {
+                    [self persistStart:current manager:fresh];
+                }
+            });
+        });
+#endif
         reply(-1, TunviVPNOK, NO);
     });
 }
@@ -252,6 +346,11 @@ static void LoadOwned(LoadReply reply) {
 - (void)query:(SnapshotReply)reply {
     TunviStart *start = self.start;
     if (start != nil && !start.submitted) {
+        if (start.canceled) [self stopStart:start code:TunviVPNOK];
+        if (self.start != start) {
+            reply(self.failure == TunviVPNOK ? TunviVPNIdle : TunviVPNFailed, self.failure, NO);
+            return;
+        }
         reply(start.canceled ? TunviVPNDisconnecting : TunviVPNAwaitingPermission, TunviVPNOK, NO);
         return;
     }
@@ -271,27 +370,48 @@ static void LoadOwned(LoadReply reply) {
                 reply(TunviVPNConnecting, TunviVPNOK, NO);
                 return;
             }
-            if (attempt != nil && ![self revoke:attempt]) {
+            if (start != nil && start.canceled && !start.revoked) {
+                [self stopStart:start code:TunviVPNOK];
+                reply(TunviVPNDisconnecting, TunviVPNOK, NO);
+                return;
+            }
+#if TARGET_OS_IOS
+            if (attempt != nil && ![self.clearedAttempt isEqualToString:attempt] &&
+                !TunviDeleteCredential(attempt)) {
                 reply(-1, TunviVPNCleanupFailed, NO);
                 return;
             }
+            self.clearedAttempt = attempt;
+#endif
+            BOOL loss = [self.verifiedAttempt isEqualToString:attempt] &&
+                ![self.stoppingAttempt isEqualToString:attempt];
             self.stoppingAttempt = nil;
-            [self finishStart:start code:TunviVPNOK];
+            self.verifiedAttempt = nil;
+            [self finishStart:start code:start.failure];
             TunviVPNCode failure = self.failure;
-            if (start != nil && !start.canceled && failure == TunviVPNOK) {
+            if ((loss || (start != nil && !start.canceled)) && failure == TunviVPNOK) {
                 [connection fetchLastDisconnectErrorWithCompletionHandler:^(NSError *error) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         if (self.epoch != epoch || !Down(connection.status)) {
                             reply(-1, TunviVPNStatusUnavailable, NO);
                             return;
                         }
-                        TunviVPNCode result = TunviVPNConnectFailed;
-                        if ([error.domain isEqualToString:TunviTunnelErrorDomain] &&
-                            (error.code == TunviVPNProbeFailed || error.code == TunviVPNTimeout)) {
-                            result = (TunviVPNCode)error.code;
+                        TunviVPNCode result = loss && error == nil ? TunviVPNOK : TunviVPNConnectFailed;
+                        if ([error.domain isEqualToString:TunviTunnelErrorDomain]) {
+                            switch (error.code) {
+                                case TunviVPNInvalidProfile:
+                                case TunviVPNUnsupported:
+                                case TunviVPNPermissionDenied:
+                                case TunviVPNProbeFailed:
+                                case TunviVPNTimeout:
+                                    result = (TunviVPNCode)error.code;
+                                    break;
+                                default:
+                                    break;
+                            }
                         }
                         self.failure = result;
-                        reply(TunviVPNFailed, result, NO);
+                        reply(result == TunviVPNOK ? TunviVPNIdle : TunviVPNFailed, result, NO);
                     });
                 }];
                 return;
@@ -324,12 +444,14 @@ static void LoadOwned(LoadReply reply) {
                     reply(-1, TunviVPNStatusUnavailable, NO);
                 } else {
                     if (healthy) {
+                        self.verifiedAttempt = attempt;
                         [self finishStart:start code:TunviVPNOK];
                     }
-                    reply(TunviVPNConnected, TunviVPNOK, healthy);
+                    reply(healthy ? TunviVPNConnected : TunviVPNReconnecting, TunviVPNOK, healthy);
                 }
             };
-            NSData *message = [TunviHealthMessage dataUsingEncoding:NSUTF8StringEncoding];
+            NSData *message = [[TunviHealthMessage stringByAppendingString:attempt]
+                dataUsingEncoding:NSUTF8StringEncoding];
             BOOL accepted = [connection sendProviderMessage:message returnError:NULL
                                             responseHandler:^(NSData *response) {
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -357,7 +479,7 @@ static void LoadOwned(LoadReply reply) {
     NSUInteger epoch = self.epoch;
     TunviStart *start = self.start;
     if (start != nil && (!cancelOnly || [self.cancelAttempt isEqualToString:start.attempt])) {
-        [self stopStart:start];
+        [self stopStart:start code:TunviVPNOK];
         reply(-1, TunviVPNOK, NO);
         return;
     }
@@ -377,7 +499,15 @@ static void LoadOwned(LoadReply reply) {
         }
         NSString *attempt = Attempt(manager);
         if (manager != nil && (!cancelOnly || [target isEqualToString:attempt])) {
-            BOOL deleted = [self revoke:attempt];
+#if TARGET_OS_IOS
+            BOOL deleted = [self.clearedAttempt isEqualToString:attempt] || TunviDeleteCredential(attempt);
+            if (deleted) self.clearedAttempt = attempt;
+#else
+            // Revocation is only needed for an uncommitted handoff. Stop the
+            // OS session directly if reattaching to an existing connection;
+            // a provider's stop handler discards its in-memory credential.
+            BOOL deleted = YES;
+#endif
             if (!Down(manager.connection.status)) {
                 self.stoppingAttempt = attempt;
                 [manager.connection stopVPNTunnel];
@@ -397,7 +527,7 @@ void TunviVPNRequest(uint64_t requestID, int32_t op, const char *link, int32_t p
     }
     @autoreleasepool {
         // Bound and copy the input synchronously; no borrowed Go memory
-        // crosses the async operation. Only Keychain persists the bytes.
+        // crosses the async operation. No credentials enter NE preferences.
         size_t length = op == TunviVPNConnect && link != NULL ? strnlen(link, TunviVPNMaxProfileBytes + 1) : 0;
         NSData *credential = length > 0 && length <= TunviVPNMaxProfileBytes ?
             [NSData dataWithBytes:link length:length] : nil;

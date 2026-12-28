@@ -71,6 +71,7 @@ type dialGate struct {
 	fail     context.CancelCauseFunc
 	endpoint netip.AddrPort
 	protect  func(string, string, uintptr) error
+	stream   func(context.Context) (net.Conn, error)
 	settings *internet.SocketConfig
 
 	mu    sync.Mutex
@@ -83,28 +84,34 @@ func (g *dialGate) register(settings *internet.SocketConfig) {
 }
 
 func (g *dialGate) dial(ctx context.Context, endpoint netip.AddrPort) (net.Conn, error) {
-	if endpoint != g.endpoint || g.ctx.Err() != nil {
+	if endpoint != g.endpoint || g.ctx.Err() != nil || ctx.Err() != nil {
 		return nil, errDial
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(g.ctx, cancel)
 	defer stop()
 
-	dialer := net.Dialer{
-		Timeout:        16 * time.Second,
-		ControlContext: g.control,
+	var conn net.Conn
+	var err error
+	if g.stream != nil {
+		conn, err = g.stream(ctx)
+	} else {
+		dialer := net.Dialer{ControlContext: g.control}
+		// Don't allow secondary paths that never run ControlContext.
+		dialer.SetMultipathTCP(false)
+		conn, err = dialer.DialContext(ctx, "tcp4", g.endpoint.String())
 	}
-	// Don't allow kernel-created secondary paths that never run ControlContext.
-	dialer.SetMultipathTCP(false)
-	conn, err := dialer.DialContext(ctx, "tcp4", g.endpoint.String())
-	if err != nil {
+	if err != nil || conn == nil {
+		if conn != nil {
+			_ = conn.Close()
+		}
 		return nil, errDial
 	}
 	tracked := &protectedConn{Conn: conn, gate: g}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.ctx.Err() != nil {
+	if g.ctx.Err() != nil || ctx.Err() != nil || g.conns == nil {
 		_ = conn.Close()
 		return nil, errDial
 	}

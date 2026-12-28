@@ -41,21 +41,23 @@ func run() error {
 	}
 
 	var w app.Window
+	background := gui.Background
 	w.Option(
 		app.Title("Tunvi"),
 		app.Size(940, 620),
 		app.MinSize(340, 480),
-		app.StatusColor(gui.Background),
-		app.NavigationColor(gui.Background),
+		app.StatusColor(background),
+		app.NavigationColor(background),
 	)
-	links := &browser{window: &w}
+	links := newBrowser(&w)
 	opts := gui.Options{
-		Phone:      phone,
-		Clients:    clients.For(runtime.GOOS, runtime.GOARCH),
-		OpenURL:    links.open,
-		Invalidate: w.Invalidate,
+		Phone:           phone,
+		Clients:         clients.For(runtime.GOOS, runtime.GOARCH),
+		OpenURL:         links.open,
+		Invalidate:      w.Invalidate,
+		PreferencesPath: filepath.Join(data, "tunvi", "preferences.json"),
 	}
-	configureVPN(&opts)
+	configureDevice(&opts)
 	if opts.VPN != nil {
 		defer opts.VPN.Close()
 	}
@@ -87,6 +89,10 @@ func run() error {
 				Left: e.Insets.Left, Right: e.Insets.Right,
 			})
 			e.Frame(gtx.Ops)
+			if next := ui.Background(); next != background {
+				background = next
+				w.Option(app.StatusColor(next), app.NavigationColor(next))
+			}
 		}
 	}
 }

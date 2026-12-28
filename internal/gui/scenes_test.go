@@ -41,15 +41,21 @@ func scenes() []scene {
 		Link:   "vless://00000000-0000-4000-8000-000000000000@vpn.example.com:443?encryption=example&flow=xtls-rprx-vision&type=xhttp&path=%2Fexample%2F&security=tls#example",
 	}
 	form := func(a *App) error {
+		a.show(screenForm)
 		a.server.SetText("203.0.113.7")
 		a.password.SetText("correct horse")
 		a.domain.SetText("vpn.example.com")
 		return nil
 	}
 	return []scene{
+		{name: "welcome", setup: func(*App) error { return nil }},
+		{name: "welcome-phone", phone: true, setup: func(*App) error { return nil }},
 		{name: "form", setup: form},
 		{name: "form-phone", phone: true, setup: form},
-		{name: "options-phone", phone: true, setup: func(a *App) error { a.showMore = true; return nil }},
+		{name: "options-phone", phone: true, setup: func(a *App) error {
+			a.show(screenOptions)
+			return nil
+		}},
 		{name: "confirm-phone", phone: true, setup: func(a *App) error {
 			a.inspection = inspection(&deploy.Problem{Title: "vpn.example.com does not exist yet.", Fix: "At your domain provider, add an A record: vpn.example.com → 203.0.113.7."})
 			a.show(screenConfirm)
@@ -89,7 +95,11 @@ func (s scene) render() (*image.RGBA, error) {
 	if s.phone {
 		goos = "android"
 	}
-	a, err := New(nil, Options{Phone: s.phone, Clients: clients.For(goos, "amd64"), Invalidate: func() {}, Now: func() time.Time { return now }})
+	opts := Options{Phone: s.phone, Clients: clients.For(goos, "amd64"), ScanFile: cancelScan, Now: func() time.Time { return now }}
+	if s.phone {
+		opts.ScanCamera = cancelScan
+	}
+	a, err := New(nil, opts)
 	if err != nil {
 		return nil, err
 	}

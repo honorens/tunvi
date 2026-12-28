@@ -1,7 +1,10 @@
 #import "PacketTunnelProvider.h"
-#import "TunnelCredential.h"
+#import "../cmd/tunvi-app/TunnelCredential.h"
 #import "TunviPacket.h"
-#import "TunviVPN.h"
+#import "../cmd/tunvi-app/TunviVPN.h"
+#if TARGET_OS_OSX
+#import "../cmd/tunvi-app/CredentialIPC.h"
+#endif
 
 @import Network;
 #include <arpa/inet.h>
@@ -45,7 +48,7 @@ static void SetPhysicalIndex(NEPacketTunnelFlow *flow, uint32_t index) {
     NSLock *lock = PortLock();
     [lock lock];
     if (OutputFlow == flow) {
-        PhysicalIndex = index;
+        PhysicalIndex = index == VirtualIndex ? 0 : index;
     }
     [lock unlock];
 }
@@ -103,7 +106,7 @@ static NSError *TunnelError(TunviVPNCode code) {
 }
 
 static NSTimeInterval Now(void) {
-    return NSProcessInfo.processInfo.systemUptime;
+    return TunviMonotonicTime();
 }
 
 static NEPacketTunnelNetworkSettings *FullTunnelSettings(void) {
@@ -283,7 +286,9 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
     [self cancelDNS:run];
     dispatch_source_cancel(run.timer);
     nw_path_monitor_cancel(run.monitor);
+#if TARGET_OS_IOS
     TunviDeleteCredential(run.attempt);
+#endif
     if (run.portClaimed) {
         SetPhysicalIndex(self.packetFlow, 0);
     }
@@ -525,7 +530,12 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
     if (run.healthy) {
         if (run.startReply != nil) {
             // A canceled handoff must not become an established tunnel.
-            if (!TunviConsumeCredential(run.attempt)) {
+#if TARGET_OS_OSX
+            BOOL consumed = TunviCredentialIPCCommit(run.attempt);
+#else
+            BOOL consumed = TunviConsumeCredential(run.attempt);
+#endif
+            if (!consumed) {
                 [self teardown:run code:TunviVPNConnectFailed];
                 return;
             }
@@ -576,12 +586,16 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
             completionHandler(TunnelError(TunviVPNPermissionDenied));
             return;
         }
-        NSTimeInterval remaining = [expiration doubleValue] - NSDate.date.timeIntervalSince1970;
+        NSTimeInterval remaining = [expiration doubleValue] - Now();
         if (!(remaining > 0 && remaining <= 50)) {
             completionHandler(TunnelError(TunviVPNTimeout));
             return;
         }
+#if TARGET_OS_OSX
+        NSData *link = TunviCredentialIPCTake(attempt);
+#else
         NSData *link = TunviReadCredential(attempt);
+#endif
         if (link.length == 0 || link.length > TunviVPNMaxProfileBytes || memchr(link.bytes, 0, link.length) != NULL) {
             completionHandler(TunnelError(TunviVPNInvalidProfile));
             return;
@@ -641,12 +655,13 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
         return;
     }
     dispatch_async(self.queue, ^{
-        NSData *healthMessage = [TunviHealthMessage dataUsingEncoding:NSUTF8StringEncoding];
-        if (![message isEqualToData:healthMessage]) {
+        TunviProviderRun *run = self.run;
+        NSData *healthMessage = run == nil ? nil :
+            [[TunviHealthMessage stringByAppendingString:run.attempt] dataUsingEncoding:NSUTF8StringEncoding];
+        if (healthMessage == nil || ![message isEqualToData:healthMessage]) {
             completionHandler(nil);
             return;
         }
-        TunviProviderRun *run = self.run;
         uint8_t value = !run.stopping && run.startReply == nil && run.engineReady && run.healthy &&
                         TunviPacketHealth() == 1;
         completionHandler([NSData dataWithBytes:&value length:1]);

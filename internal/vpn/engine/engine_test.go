@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -134,7 +135,7 @@ func TestConfigAndStartup(t *testing.T) {
 			packets := newPacketStub()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			e, err := Start(ctx, Options{p, fixtureAddr, packets, 0, noDial(t)})
+			e, err := Start(ctx, Options{Profile: p, Endpoint: fixtureAddr, Packets: packets, Protect: noDial(t)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,6 +165,61 @@ func TestStartWithoutProtector(t *testing.T) {
 	}
 }
 
+func TestRelayDialGate(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	ep := netip.AddrPortFrom(fixtureAddr, 443)
+	client, peer := net.Pipe()
+	defer peer.Close()
+	calls := 0
+	gate := &dialGate{ctx: ctx, endpoint: ep, conns: make(map[*protectedConn]struct{}),
+		stream: func(ctx context.Context) (net.Conn, error) {
+			calls++
+			if _, ok := ctx.Deadline(); !ok {
+				t.Fatal("unbounded relay request")
+			}
+			if calls == 1 {
+				return nil, errPrivate
+			}
+			return client, nil
+		}}
+	if _, err := gate.dial(ctx, netip.AddrPortFrom(fixtureAddr, 444)); err != errDial || calls != 0 {
+		t.Fatal("unexpected relay request")
+	}
+	if _, err := gate.dial(ctx, ep); err != errDial || calls != 1 {
+		t.Fatal("relay failure not isolated")
+	}
+	conn, err := gate.dial(ctx, ep)
+	if err != nil || conn == nil || calls != 2 {
+		t.Fatal("relay not connected")
+	}
+	cancel(nil)
+	gate.close()
+	if err := peer.SetWriteDeadline(time.Now().Add(time.Second)); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatal(err)
+	}
+	if _, err := peer.Write([]byte{0}); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatal("relay not closed")
+	}
+	if _, err := gate.dial(t.Context(), ep); err != errDial || calls != 2 {
+		t.Fatal("retired relay reused")
+	}
+}
+
+func TestRelayAndProtectorAreExclusive(t *testing.T) {
+	packets := newPacketStub()
+	e, err := Start(t.Context(), Options{
+		Profile: fixture(t, "tls"), Endpoint: fixtureAddr, Packets: packets, Protect: noDial(t),
+		DialStream: func(context.Context) (net.Conn, error) {
+			t.Error("ambiguous configuration opened a connection")
+			return nil, errPrivate
+		},
+	})
+	if e != nil || err != errConfig || packets.closes.Load() != 1 {
+		t.Fatal("ambiguous transport configuration did not fail closed")
+	}
+}
+
 func TestPacketFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -176,7 +232,7 @@ func TestPacketFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPacketStub()
 			p.packets <- tc.feed
-			e, err := Start(t.Context(), Options{fixture(t, "tls"), fixtureAddr, p, 1500, noDial(t)})
+			e, err := Start(t.Context(), Options{Profile: fixture(t, "tls"), Endpoint: fixtureAddr, Packets: p, MTU: 1500, Protect: noDial(t)})
 			if err != nil {
 				t.Fatal(err)
 			}

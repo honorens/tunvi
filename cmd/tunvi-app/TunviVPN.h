@@ -25,6 +25,10 @@ typedef enum {
 
 typedef void (*TunviVPNCompletion)(uint64_t id, int32_t state, int32_t code, int32_t verified);
 
+// Returns whether this host was packaged for native VPN. This is not an
+// authorization, activation, or connection result.
+int32_t TunviVPNAvailable(void);
+
 // Copies link before returning. Completion is asynchronous and exactly once;
 // the caller may independently stop waiting for a response. Connect reports
 // submission, not the result of the system permission prompt or connection.

@@ -1,7 +1,10 @@
 # Apple Packet Tunnel
 
 The iOS XcodeGen project embeds `TunviPacketTunnel.appex` without changing the
-Gio host. `TunviVPN.h` is the app-side bridge to the Go VPN driver.
+Gio host. `cmd/tunvi-app/TunviVPN.h` is the app-side bridge to the Go VPN driver.
+The Apple app-side Objective-C sources live with that command so Go's cgo
+build cache sees native source changes on macOS. iOS links those sources
+through Xcode.
 `TunviPacket.h` is the extension-side bridge to the in-process Go packet
 engine archive (`cmd/tunvi-packet`). Both use `internal/vpn` for state and
 diagnostic codes. This is a strict tunnel only: Apple platform exceptions
@@ -17,9 +20,9 @@ packet path without another physical DNS request. If the pinned endpoint
 is no longer usable, a fresh connect is needed.
 
 The manager recognizes exactly one profile by its provider bundle ID and
-Tunvi owner marker. Preferences and start options contain a random attempt
-ID and a startup deadline, never the profile link. The link is a
-device-only, non-synchronizing item in the shared Keychain group. The
+Tunvi owner marker. The preferences and start options identify the attempt;
+the start options also carry a monotonic startup deadline, never the profile
+link. On iOS the link is a device-only, non-synchronizing item in the shared Keychain group. The
 provider consumes it after startup verification, or either process revokes
 it during rollback. It stays in provider memory only as long as required to
 re-establish the engine on a new network. A tunnel cannot be started from
@@ -43,11 +46,6 @@ memory with Vision and return a candidate to Go for full validation.
 Camera import uses a photo the user confirms, not continuous scanning.
 Neither import saves an image or remembers the profile automatically.
 
-The Objective-C provider is shared-ready, but the existing macOS packaging
-does not install it. A Developer ID channel requires a separately signed
-`.systemextension` under `Contents/Library/SystemExtensions`, the
-`packet-tunnel-provider-systemextension` entitlement and provisioning for
-that channel, a system-extension entry point calling
-`startSystemExtensionMode`, and host activation/approval through
-`OSSystemExtensionRequest` before VPN setup (TN3134). An iOS `.appex` is
-not a substitute for that channel.
+The macOS Developer ID channel uses the same Objective-C packet provider
+but a different bundle, entitlement, activation flow and credential handoff.
+See [the macOS packaging and verification instructions](../macos/README.md).

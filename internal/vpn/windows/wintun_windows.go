@@ -51,6 +51,7 @@ type wintunRing struct {
 	api              wintunAPI
 	module, read     win.Handle
 	adapter, session uintptr
+	guid             win.GUID
 }
 
 // Open creates a fresh Tunvi adapter and one packet ring. Only the installed
@@ -75,12 +76,26 @@ func Open() (_ *Session, err error) {
 	if err != nil {
 		return nil, err
 	}
-	name := [...]uint16{'T', 'u', 'n', 'v', 'i', 0}
-	handle, _, callErr := syscall.SyscallN(r.api.createAdapter, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&name[0])), 0)
+	id, err := win.GenerateGUID()
+	if err != nil {
+		return nil, fmt.Errorf("generate Wintun adapter name: %w", err)
+	}
+	name := win.StringToUTF16Ptr("Tunvi " + id.String())
+	kind := win.StringToUTF16Ptr("Tunvi")
+	handle, _, callErr := syscall.SyscallN(r.api.createAdapter, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(kind)), 0)
 	if handle == 0 {
 		return nil, wintunError("create adapter", callErr)
 	}
 	r.adapter = handle
+	var luid uint64
+	syscall.SyscallN(r.api.getAdapterLUID, r.adapter, uintptr(unsafe.Pointer(&luid)))
+	if luid == 0 {
+		return nil, errors.New("Wintun returned no adapter LUID")
+	}
+	r.guid, err = interfaceGUID(luid)
+	if err != nil {
+		return nil, fmt.Errorf("identify newly created Wintun adapter: %w", err)
+	}
 	handle, _, callErr = syscall.SyscallN(r.api.startSession, r.adapter, ringCapacity)
 	if handle == 0 {
 		return nil, wintunError("start packet session", callErr)
@@ -91,11 +106,6 @@ func Open() (_ *Session, err error) {
 		return nil, wintunError("get read event", callErr)
 	}
 	r.read = win.Handle(handle)
-	var luid uint64
-	syscall.SyscallN(r.api.getAdapterLUID, r.adapter, uintptr(unsafe.Pointer(&luid)))
-	if luid == 0 {
-		return nil, errors.New("Wintun returned no adapter LUID")
-	}
 	return newSession(r, luid), nil
 }
 
@@ -180,18 +190,21 @@ func (r *wintunRing) wait(ctx context.Context) error {
 	}
 }
 
-func (r *wintunRing) close() error {
-	defer opened.Store(false)
+func (r *wintunRing) close() (err error) {
 	if r.session != 0 {
 		syscall.SyscallN(r.api.endSession, r.session)
 	}
 	if r.adapter != 0 {
 		syscall.SyscallN(r.api.closeAdapter, r.adapter)
+		err = confirmAdapterRemoved(r.guid)
 	}
 	if r.module != 0 {
-		if err := win.FreeLibrary(r.module); err != nil {
-			return fmt.Errorf("unload Wintun: %w", err)
+		if unloadErr := win.FreeLibrary(r.module); unloadErr != nil {
+			err = errors.Join(err, fmt.Errorf("unload Wintun: %w", unloadErr))
 		}
 	}
-	return nil
+	if err == nil {
+		opened.Store(false)
+	}
+	return err
 }

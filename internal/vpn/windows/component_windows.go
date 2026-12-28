@@ -22,38 +22,58 @@ const (
 
 // loadWintun intentionally has no path or search override. The file and
 // its directory chain are pinned open while checking and mapping the image.
-func loadWintun() (_ win.Handle, err error) {
+func loadWintun() (win.Handle, error) {
+	var module win.Handle
+	err := withVerifiedWintun(func(path string) error {
+		loadedModule, err := win.LoadLibraryEx(path, 0, win.LOAD_LIBRARY_SEARCH_SYSTEM32)
+		if err != nil {
+			return fmt.Errorf("load verified %s: %w", dllName, err)
+		}
+		var loaded [32768]uint16
+		n, err := win.GetModuleFileName(loadedModule, &loaded[0], uint32(len(loaded)))
+		if err != nil || n >= uint32(len(loaded)) || !sameComponentPath(win.UTF16ToString(loaded[:n]), path) {
+			return errors.Join(errors.New("Wintun loaded an unexpected module path"), win.FreeLibrary(loadedModule))
+		}
+		module = loadedModule
+		return nil
+	})
+	return module, err
+}
+
+// withVerifiedWintun can also validate a service installation without mapping
+// the DLL or starting a driver. Any use of the path must complete in use.
+func withVerifiedWintun(use func(path string) error) error {
 	digest := wintunSHA256(runtime.GOARCH)
 	if digest == "" {
-		return 0, errors.New("unsupported Wintun architecture")
+		return errors.New("unsupported Wintun architecture")
 	}
 	var sessionID uint32
 	user, err := win.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if err := win.ProcessIdToSessionId(win.GetCurrentProcessId(), &sessionID); err != nil {
-		return 0, err
+		return err
 	}
 	if !user.User.Sid.IsWellKnown(win.WinLocalSystemSid) || sessionID != 0 {
-		return 0, errors.New("Wintun requires the isolated LocalSystem service")
+		return errors.New("Wintun requires the isolated LocalSystem service")
 	}
 
 	programFiles, err := win.KnownFolderPath(win.FOLDERID_ProgramFiles, 0)
 	if err != nil {
-		return 0, fmt.Errorf("locate Program Files: %w", err)
+		return fmt.Errorf("locate Program Files: %w", err)
 	}
 	serviceDir, err := protectedServiceDir(programFiles)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	wantExe := filepath.Join(serviceDir, serviceExe)
 	if !sameComponentPath(exe, wantExe) {
-		return 0, errors.New("Wintun may only be loaded beside the installed Tunvi service")
+		return errors.New("Wintun may only be loaded beside the installed Tunvi service")
 	}
 
 	// Walk top-down so a checked ancestor cannot be swapped while examining
@@ -68,42 +88,31 @@ func loadWintun() (_ win.Handle, err error) {
 	for i := len(chain) - 1; i >= 0; i-- {
 		dir, err := openProtected(chain[i], true, i == len(chain)-1)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		defer win.CloseHandle(dir)
 	}
 	service, err := openProtected(wantExe, false, false)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer win.CloseHandle(service)
 	// Windows DLL redirection (.local) can override even a full path.
 	if _, err := os.Lstat(wantExe + ".local"); !errors.Is(err, os.ErrNotExist) {
-		return 0, errors.New("Wintun does not support service DLL redirection")
+		return errors.New("Wintun does not support service DLL redirection")
 	}
 
 	path := filepath.Join(serviceDir, dllName)
 	handle, err := openProtected(path, false, false)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	file := os.NewFile(uintptr(handle), path)
 	defer file.Close()
 	if err := verifyComponent(file, digest); err != nil {
-		return 0, fmt.Errorf("verify %s: %w", dllName, err)
+		return fmt.Errorf("verify %s: %w", dllName, err)
 	}
-	module, err := win.LoadLibraryEx(path, 0, win.LOAD_LIBRARY_SEARCH_SYSTEM32)
-	if err != nil {
-		return 0, fmt.Errorf("load verified %s: %w", dllName, err)
-	}
-	// Also require the loader to report the expected module path. This
-	// complements pre-load checks; it is not a substitute for them.
-	var loaded [32768]uint16
-	n, err := win.GetModuleFileName(module, &loaded[0], uint32(len(loaded)))
-	if err != nil || n >= uint32(len(loaded)) || !sameComponentPath(win.UTF16ToString(loaded[:n]), path) {
-		return 0, errors.Join(errors.New("Wintun loaded an unexpected module path"), win.FreeLibrary(module))
-	}
-	return module, nil
+	return use(path)
 }
 
 func protectedServiceDir(programFiles string) (string, error) {
@@ -190,14 +199,6 @@ func trustedSID(sid *win.SID) bool {
 }
 
 func protectedACL(sd *win.SECURITY_DESCRIPTOR, root bool) error {
-	owner, _, err := sd.Owner()
-	if err != nil || !trustedSID(owner) {
-		return errors.New("installation path owner is not trusted")
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil || dacl == nil {
-		return errors.New("installation path has no restrictive DACL")
-	}
 	// Conservatively reject grants even if a deny ACE could neutralize
 	// them. Ignore inherit-only ACEs: each descendant is checked itself.
 	mutation := win.ACCESS_MASK(win.DELETE | win.WRITE_DAC | win.WRITE_OWNER |
@@ -208,6 +209,18 @@ func protectedACL(sd *win.SECURITY_DESCRIPTOR, root bool) error {
 		// That does not let them replace existing protected children.
 		mutation |= win.FILE_WRITE_DATA | win.FILE_APPEND_DATA
 	}
+	return protectedObjectACL(sd, mutation)
+}
+
+func protectedObjectACL(sd *win.SECURITY_DESCRIPTOR, mutation win.ACCESS_MASK) error {
+	owner, _, err := sd.Owner()
+	if err != nil || !trustedSID(owner) {
+		return errors.New("object owner is not trusted")
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil {
+		return errors.New("object has no restrictive DACL")
+	}
 	for i := uint16(0); i < dacl.AceCount; i++ {
 		var ace *win.ACCESS_ALLOWED_ACE
 		if err := win.GetAce(dacl, uint32(i), &ace); err != nil {
@@ -217,10 +230,10 @@ func protectedACL(sd *win.SECURITY_DESCRIPTOR, root bool) error {
 			continue
 		}
 		if ace.Header.AceType != win.ACCESS_ALLOWED_ACE_TYPE {
-			return errors.New("unsupported installation DACL entry")
+			return errors.New("unsupported DACL entry")
 		}
 		if ace.Mask&mutation != 0 && !trustedSID((*win.SID)(unsafe.Pointer(&ace.SidStart))) {
-			return errors.New("installation path grants modification to an untrusted principal")
+			return errors.New("object grants modification to an untrusted principal")
 		}
 	}
 	return nil

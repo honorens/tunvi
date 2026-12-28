@@ -2,8 +2,10 @@
 # Builds release files into dist/:  scripts/package.sh cli|npm|macos|windows|linux|android
 #
 # Environment: MACOS_IDENTITY=<codesign identity, default ad-hoc>
-#              ANDROID_KEYSTORE=<file> and GOGIO_SIGNPASS=<password> (default: the debug key)
-#              TUNVI_VPN_PREVIEW=1: package the experimental Android VPN host
+#              MACOS_APP_PROFILE + MACOS_EXTENSION_PROFILE: enable the signed VPN build
+#              MACOS_NOTARY_PROFILE: notarytool keychain profile for that build
+#              ANDROID_KEYSTORE=<file> and GOGIO_SIGNPASS=<password> (required on tags)
+#              TUNVI_VPN_PREVIEW=1: package desktop owners or isolated Android debug host
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 VERSION=$(<VERSION)
@@ -43,37 +45,46 @@ case "${1:-}" in
     cp -R "$TMP/Tunvi.app/Tunvi_arm64.app" "$app"
     exe="$app/Contents/MacOS/$(ls "$app/Contents/MacOS")"
     lipo -create -output "$exe" "$TMP"/Tunvi.app/*/Contents/MacOS/*
-    codesign --force --options runtime --sign "${MACOS_IDENTITY:--}" "$app"
-    codesign --verify --strict "$app"
+    if [[ -n ${MACOS_APP_PROFILE:-} || -n ${MACOS_EXTENSION_PROFILE:-} || -n ${MACOS_NOTARY_PROFILE:-} ]]; then
+      bash macos/package.sh "$app" "$VERSION" "${FULL_VERSION##*.}"
+    else
+      bash scripts/vpn-notices.sh "$app/Contents/Resources/Licenses/App" ./cmd/tunvi-app
+      codesign --force --options runtime --sign "${MACOS_IDENTITY:--}" "$app"
+      codesign --verify --strict "$app"
+    fi
     ditto -c -k --norsrc --noextattr --keepParent "$app" dist/Tunvi-macos.zip
     ;;
   windows)
-    for arch in amd64 arm64; do gogio -target windows -arch "$arch" -minsdk 10 -o "dist/Tunvi-windows-$arch.exe"; done
+    for arch in amd64 arm64; do
+      if [[ ${TUNVI_VPN_PREVIEW:-0} == 1 ]]; then
+        gogio -target windows -arch "$arch" -minsdk 10 -tags tunvi_windows_preview -o "$TMP/Tunvi.exe"
+        bash scripts/windows-package.sh "$arch" "$TMP/Tunvi.exe" dist
+      else
+        gogio -target windows -arch "$arch" -minsdk 10 -o "dist/Tunvi-windows-$arch.exe"
+      fi
+    done
     ;;
   linux)
     arch=$(go env GOARCH) name="Tunvi-linux-$(go env GOARCH)"
+    if [[ ${TUNVI_VPN_PREVIEW:-0} == 1 ]]; then name+=-preview; fi
     mkdir -p "$TMP/$name"
     go build -trimpath -ldflags "$LDFLAGS" -o "$TMP/$name/tunvi-app" ./cmd/tunvi-app
     cp cmd/tunvi-app/appicon.png "$TMP/$name/tunvi.png"
+    targets=(./cmd/tunvi-app)
+    if [[ ${TUNVI_VPN_PREVIEW:-0} == 1 ]]; then
+      go build -trimpath -ldflags "$LDFLAGS" -o "$TMP/$name/tunvi-linux-helper" ./cmd/tunvi-linux-helper
+      targets+=(./cmd/tunvi-linux-helper)
+      cp -R linux "$TMP/$name/"
+      cp scripts/linux-install-preview.sh internal/vpn/linux/README.md "$TMP/$name/"
+    fi
+    bash scripts/vpn-notices.sh "$TMP/$name/licenses" "${targets[@]}"
     cp LICENSE "$TMP/$name/"
     tar -czf "dist/$name.tar.gz" -C "$TMP" "$name"
     ;;
   android)
-    if [[ "${TUNVI_VPN_PREVIEW:-0}" == 1 ]]; then
-      gogio -target android -buildmode archive -arch arm64,arm,amd64 -minsdk 24 -targetsdk 36 \
-        -o "$TMP/tunvi.aar"
-      GOOS=android GOARCH=arm64 CGO_ENABLED=1 bash scripts/vpn-notices.sh "$TMP/assets/licenses" ./cmd/tunvi-app
-      args=("-PgioAar=$TMP/tunvi.aar" "-PvpnNotices=$TMP/assets" "-PvpnPreview=true" "-PversionName=$VERSION"
-        "-PversionCode=${FULL_VERSION##*.}")
-      android/gradlew -p android "${args[@]}" assembleDebug testDebugUnitTest
-      apks=(android/build/outputs/apk/debug/*.apk)
-      [[ ${#apks[@]} == 1 && -f "${apks[0]}" ]]
-      cp "${apks[0]}" dist/Tunvi-android-preview.apk
-      exit 0
-    fi
-    sign=()
-    [[ -z "${ANDROID_KEYSTORE:-}" ]] || sign=(-signkey "$ANDROID_KEYSTORE")
-    gogio -target android -arch arm64,arm,amd64 -minsdk 24 -targetsdk 36 ${sign[@]+"${sign[@]}"} -o dist/Tunvi-android.apk
+    gogio -target android -buildmode archive -arch arm64,arm,amd64 -minsdk 24 -targetsdk 36 \
+      -o "$TMP/tunvi.aar"
+    bash scripts/android-package.sh "$TMP" "$VERSION" "${FULL_VERSION##*.}"
     ;;
   *) sed -n '2,5p' "$0"; exit 1 ;;
 esac

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"sync/atomic"
@@ -73,9 +74,11 @@ func TestLiveEngineUDP(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		reject bool
+		relay  bool
 	}{
-		{"protected-round-trip", false},
-		{"protection-rejected", true},
+		{name: "protected-round-trip"},
+		{name: "relayed-round-trip", relay: true},
+		{name: "protection-rejected", reject: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -88,7 +91,7 @@ func TestLiveEngineUDP(t *testing.T) {
 
 			vps := netip.AddrPortFrom(endpoint, p.Port()).String()
 			var protected atomic.Int32
-			e, err := start(ctx, Options{
+			opts := Options{
 				Profile: p, Endpoint: endpoint, Packets: packets, MTU: 1500,
 				Protect: func(network, address string, _ uintptr) error {
 					if network != "tcp4" || address != vps {
@@ -103,7 +106,29 @@ func TestLiveEngineUDP(t *testing.T) {
 					// the engine's hook and allow only the socket checked above.
 					return nil
 				},
-			}, configure)
+			}
+			if tc.relay {
+				opts.Protect = nil
+				opts.DialStream = func(dialCtx context.Context) (net.Conn, error) {
+					// Reproduce the helper boundary: no TCP descriptor or
+					// TCP-specific connection methods reach the engine.
+					protected.Add(1)
+					out, err := new(net.Dialer).DialContext(dialCtx, "tcp4", vps)
+					if err != nil {
+						return nil, err
+					}
+					app, relay := net.Pipe()
+					copyStream := func(dst, src net.Conn) {
+						defer dst.Close()
+						defer src.Close()
+						_, _ = io.Copy(dst, src)
+					}
+					go copyStream(relay, out)
+					go copyStream(out, relay)
+					return app, nil
+				}
+			}
+			e, err := start(ctx, opts, configure)
 			if err != nil {
 				t.Fatal("engine failed to start")
 			}

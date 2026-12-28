@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>Tunvi Packet Tunnel</string>
+    <key>CFBundleName</key>
+    <string>Tunvi Packet Tunnel</string>
+    <key>CFBundleExecutable</key>
+    <string>TunviPacketTunnel</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.honorens.tunvi.packet</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundlePackageType</key>
+    <string>SYSX</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$(MARKETING_VERSION)</string>
+    <key>CFBundleVersion</key>
+    <string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSSystemExtensionUsageDescription</key>
+    <string>Tunvi needs this system extension to route your Mac’s network traffic through your VPN.</string>
+    <key>NetworkExtension</key>
+    <dict>
+        <key>NEMachServiceName</key>
+        <string>$(TeamIdentifierPrefix)io.github.honorens.tunvi.packet</string>
+        <key>NEProviderClasses</key>
+        <dict>
+            <key>com.apple.networkextension.packet-tunnel</key>
+            <string>PacketTunnelProvider</string>
+        </dict>
+    </dict>
+</dict>
+</plist>

@@ -74,6 +74,45 @@ int tunviVPNConfigureSocket(JavaVM *vm, jobject service, int fd, int probe) {
     return success;
 }
 
+jlong tunviVPNAttemptId(JNIEnv *env, jobject service) {
+    jlong attempt = 0;
+    jclass cls = (*env)->GetObjectClass(env, service);
+    if (cls != NULL) {
+        jmethodID method = (*env)->GetMethodID(env, cls, "getAttemptId", "()J");
+        if (method != NULL) {
+            attempt = (*env)->CallLongMethod(env, service, method);
+        }
+        (*env)->DeleteLocalRef(env, cls);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return 0;
+    }
+    return attempt;
+}
+
+void tunviVPNReportFailure(JavaVM *vm, jobject service, jlong attempt) {
+    int attached;
+    JNIEnv *env = currentEnv(vm, &attached);
+    if (env == NULL) {
+        return;
+    }
+    jclass cls = (*env)->GetObjectClass(env, service);
+    if (cls != NULL) {
+        jmethodID method = (*env)->GetMethodID(env, cls, "onNativeFailure", "(J)V");
+        if (method != NULL) {
+            (*env)->CallVoidMethod(env, service, method, attempt);
+        }
+        (*env)->DeleteLocalRef(env, cls);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+    }
+    if (attached) {
+        (*vm)->DetachCurrentThread(vm);
+    }
+}
+
 JNIEXPORT jstring JNICALL Java_app_tunvi_NativeVpn_start(
         JNIEnv *env, jclass cls, jstring link, jstring endpoint, jstring dns,
         jint tunFd, jobject service) {

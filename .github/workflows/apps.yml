@@ -40,6 +40,16 @@ jobs:
         with: { go-version-file: go.mod }
       - run: ./test/install.sh
 
+  windows-client:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: go test ./internal/desktop ./internal/vpn/windows ./cmd/tunvi-windows-service
+      - name: Build the native service client
+        run: go build -tags tunvi_windows_preview ./cmd/tunvi-app
+
   package:
     needs: check
     strategy:
@@ -58,20 +68,40 @@ jobs:
         with: { go-version-file: go.mod }
       - if: matrix.target == 'linux'
         run: sudo apt-get update -q && xargs sudo apt-get install -yq < .github/linux-packages.txt
-      - name: Restore the Android signing key
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - if: matrix.target == 'android'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - name: Sign and package Android
         if: matrix.target == 'android' && github.ref_type == 'tag'
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE" ]; then
-            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a temporary key, updates will need a reinstall"
-            exit 0
-          fi
-          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/android.keystore"
-          echo "ANDROID_KEYSTORE=$RUNNER_TEMP/android.keystore" >> "$GITHUB_ENV"
-      - run: make package-${{ matrix.target }}
-        env:
           GOGIO_SIGNPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/android.keystore"
+          trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+          if [[ -z "$KEYSTORE" && -z "$GOGIO_SIGNPASS" ]]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a temporary key, updates will need a reinstall"
+            GOGIO_SIGNPASS="$(openssl rand -hex 32)"
+            echo "::add-mask::$GOGIO_SIGNPASS"
+            keytool -genkeypair -keystore "$ANDROID_KEYSTORE" -storepass:env GOGIO_SIGNPASS \
+              -keypass:env GOGIO_SIGNPASS -alias tunvi -keyalg RSA -keysize 3072 -validity 10000 \
+              -dname 'CN=Tunvi temporary release'
+          else
+            : "${KEYSTORE:?Missing Android keystore}" "${GOGIO_SIGNPASS:?Missing Android signing password}"
+            printf '%s' "$KEYSTORE" | base64 -d > "$ANDROID_KEYSTORE"
+          fi
+          unset KEYSTORE
+          make package-android
+      - if: matrix.target != 'android' || github.ref_type != 'tag'
+        run: make package-${{ matrix.target }}
+      - if: matrix.target == 'linux' && github.ref_type != 'tag'
+        name: Verify Linux helper packaging
+        run: |
+          TUNVI_VPN_PREVIEW=1 make package-linux
+          mv dist/*-preview.tar.gz "$RUNNER_TEMP/"
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ matrix.target }}-${{ runner.arch }}

@@ -1,5 +1,5 @@
-// Package windows implements service-side Wintun packet I/O. It does not
-// configure networking, elevate callers, or implement vpn.Driver.
+// Package windows implements Tunvi's Windows VPN owner, unprivileged IPC
+// client and Wintun packet I/O.
 package windows
 
 import (

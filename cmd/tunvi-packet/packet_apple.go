@@ -120,7 +120,7 @@ func TunviPacketStop() {
 //export TunviPacketInput
 func TunviPacketInput(packet unsafe.Pointer, size C.int32_t) C.int32_t {
 	run := current.Load()
-	if run == nil || packet == nil || size <= 0 || size > 65535 {
+	if run == nil || packet == nil || size <= 0 || size > packetMTU {
 		return 0
 	}
 	select {

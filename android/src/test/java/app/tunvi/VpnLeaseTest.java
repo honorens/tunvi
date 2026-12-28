@@ -56,4 +56,14 @@ public class VpnLeaseTest {
         assertTrue(lease.report("granted", RECONNECTING));
         assertEquals(packed(RECONNECTING, OK), lease.query());
     }
+
+    @Test public void latePermissionHandoffGetsItsOwnDeadline() {
+        assertEquals(OK, lease.reserve("pending"));
+        assertTrue(lease.handoff("pending"));
+        lease.timeout("pending", AWAITING_PERMISSION);
+        assertEquals(packed(CONNECTING, OK), lease.query());
+        lease.timeout("pending", CONNECTING);
+        assertEquals(packed(FAILED, TIMEOUT), lease.query());
+        assertFalse(lease.adopt("pending"));
+    }
 }

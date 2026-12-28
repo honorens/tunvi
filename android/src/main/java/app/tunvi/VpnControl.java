@@ -63,13 +63,13 @@ public final class VpnControl extends ContentProvider {
                 }
                 result = LEASE.reserve(token);
                 if (result == OK) {
-                    MAIN.postDelayed(() -> LEASE.expireIfUnadopted(token, TIMEOUT), 45_000);
+                    MAIN.postDelayed(() -> LEASE.timeout(token, AWAITING_PERMISSION), 45_000);
                 }
                 break;
             case HANDOFF:
                 result = LEASE.handoff(token) ? OK : UNAVAILABLE;
                 if (result == OK) {
-                    MAIN.postDelayed(() -> LEASE.expireIfUnadopted(token, TIMEOUT), 8_000);
+                    MAIN.postDelayed(() -> LEASE.timeout(token, CONNECTING), 8_000);
                 }
                 break;
             case ABANDON:

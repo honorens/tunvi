@@ -1,9 +1,11 @@
 package app.tunvi;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.CancellationSignal;
 
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
@@ -14,9 +16,10 @@ import com.google.zxing.qrcode.QRCodeReader;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -29,67 +32,80 @@ final class ProfileImport {
 
     private ProfileImport() {}
 
-    static String document(Context context, Uri source) {
-        try (InputStream input = context.getContentResolver().openInputStream(source)) {
-            return input == null ? FAILED : read(context, input, true);
+    static String document(Context context, Uri source, CancellationSignal cancellation) {
+        try (AssetFileDescriptor asset = context.getContentResolver()
+                .openAssetFileDescriptor(source, "r", cancellation)) {
+            if (asset == null || asset.getLength() > FILE_LIMIT) return FAILED;
+            try (InputStream input = asset.createInputStream()) {
+                return read(context, input, true, cancellation);
+            }
         } catch (IOException | RuntimeException ignored) {
             return FAILED;
         }
     }
 
-    static String capture(Context context, File source) {
+    static String capture(Context context, File source, CancellationSignal cancellation) {
         try (InputStream input = new FileInputStream(source)) {
-            return read(context, input, false);
+            return read(context, input, false, cancellation);
         } catch (IOException | RuntimeException ignored) {
             return FAILED;
         }
     }
 
-    private static String read(Context context, InputStream input, boolean acceptText) throws IOException {
-        // Decode from an unshared snapshot, not a mutable provider stream.
+    private static String read(Context context, InputStream input, boolean acceptText,
+                               CancellationSignal cancellation) throws IOException {
+        // Decode from an unshared, unlinked snapshot, not a mutable provider
+        // stream. A killed process leaves no named copy of the imported bytes.
         File copy = File.createTempFile("qr-input-", ".tmp", context.getCacheDir());
-        try {
-            int size = copy(input, copy);
-            if (acceptText && size <= ProfileStore.LINK_LIMIT) {
-                try (InputStream file = new FileInputStream(copy)) {
-                    byte[] bytes = ProfileStore.readLimited(file, ProfileStore.LINK_LIMIT);
+        try (RandomAccessFile snapshot = new RandomAccessFile(copy, "rw")) {
+            if (!copy.delete()) throw new IOException("Could not unlink import snapshot");
+            int size = copy(input, snapshot, cancellation);
+            if (acceptText && size > 0 && size <= ProfileStore.LINK_LIMIT) {
+                snapshot.seek(0);
+                byte[] bytes = new byte[size];
+                snapshot.readFully(bytes);
+                try {
                     String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+                    if (text.startsWith("\ufeff")) text = text.substring(1);
                     String link = candidate(text);
                     if (!FAILED.equals(link)) return link;
                 } catch (IOException ignored) {
                     // A small input may still be a QR image rather than text.
                 }
             }
-            return readQr(copy);
+            snapshot.seek(0);
+            cancellation.throwIfCanceled();
+            return readQr(snapshot.getFD());
         } finally {
             copy.delete();
         }
     }
 
-    private static int copy(InputStream input, File destination) throws IOException {
-        try (FileOutputStream file = new FileOutputStream(destination)) {
-            byte[] buffer = new byte[8192];
-            int total = 0, n;
-            while ((n = input.read(buffer)) != -1) {
-                if (n > FILE_LIMIT - total) throw new IOException("Import is too large");
-                file.write(buffer, 0, n);
-                total += n;
-            }
-            return total;
+    private static int copy(InputStream input, RandomAccessFile destination,
+                            CancellationSignal cancellation) throws IOException {
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        while (true) {
+            cancellation.throwIfCanceled();
+            int n = input.read(buffer);
+            if (n == -1) return total;
+            if (n > FILE_LIMIT - total) throw new IOException("Import is too large");
+            destination.write(buffer, 0, n);
+            total += n;
         }
     }
 
-    private static String readQr(File file) {
+    private static String readQr(FileDescriptor file) {
         BitmapFactory.Options decode = new BitmapFactory.Options();
         decode.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(file.getAbsolutePath(), decode);
+        BitmapFactory.decodeFileDescriptor(file, null, decode);
         int sample = sampling(decode.outWidth, decode.outHeight);
         if (sample == 0) return FAILED;
         decode.inJustDecodeBounds = false;
         decode.inSampleSize = sample;
         decode.inScaled = false;
         decode.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        Bitmap image = BitmapFactory.decodeFile(file.getAbsolutePath(), decode);
+        Bitmap image = BitmapFactory.decodeFileDescriptor(file, null, decode);
         if (image == null) return FAILED;
         try {
             int width = image.getWidth(), height = image.getHeight();

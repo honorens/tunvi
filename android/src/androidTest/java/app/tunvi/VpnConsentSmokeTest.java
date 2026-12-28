@@ -260,7 +260,7 @@ public final class VpnConsentSmokeTest {
             try {
                 if (reader != null) Os.close(reader);
             } finally {
-                Os.unlink(fifo.getAbsolutePath());
+                Os.remove(fifo.getAbsolutePath());
             }
         }
     }

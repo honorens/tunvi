@@ -116,13 +116,17 @@ public final class TunviVpnService extends VpnService {
         host = intent.getStringExtra(HOST);
         intent.removeExtra(LINK);
         intent.removeExtra(HOST);
+        boolean approved = true;
         try {
-            if (VpnService.prepare(this) != null) {
+            approved = VpnService.prepare(this) == null;
+            // Meet the foreground service deadline even for an invalid start
+            // if Android still permits promotion.
+            promote(CONNECTING);
+            if (!approved) {
                 finish(PERMISSION_DENIED);
             } else if (!AndroidHost.validInput(link, host)) {
                 finish(INVALID_PROFILE);
             } else {
-                promote(CONNECTING);
                 connectivity.registerNetworkCallback(new NetworkRequest.Builder()
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networks);
@@ -131,7 +135,7 @@ public final class TunviVpnService extends VpnService {
                 runAttempt();
             }
         } catch (RuntimeException ignored) {
-            finish(CONNECT_FAILED);
+            finish(approved ? CONNECT_FAILED : PERMISSION_DENIED);
         }
         return START_NOT_STICKY;
     }
@@ -263,10 +267,12 @@ public final class TunviVpnService extends VpnService {
                     }
                     code = result == null ? OK : "probe_failed".equals(result) ? PROBE_FAILED : CONNECT_FAILED;
                 }
-            } catch (UnsatisfiedLinkError ignored) {
+            } catch (LinkageError ignored) {
                 // An unresolved JNI symbol never took ownership of fd.
                 attempt.nativeStartMissing = true;
                 code = UNSUPPORTED;
+            } catch (RuntimeException ignored) {
+                // Let the service tear down a possibly started engine.
             } finally {
                 close(dup);
                 if (fd >= 0) close(ParcelFileDescriptor.adoptFd(fd));
@@ -361,7 +367,10 @@ public final class TunviVpnService extends VpnService {
         }
         main.removeCallbacks(health);
         try {
-            if (tun != null) setUnderlyingNetworks(new Network[0]);
+            if (tun != null && !setUnderlyingNetworks(new Network[0])) {
+                finish(CONNECT_FAILED);
+                return;
+            }
         } catch (RuntimeException ignored) {
             finish(CONNECT_FAILED);
             return;

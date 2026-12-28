@@ -1,14 +1,18 @@
 # Embedded VPN development preview
 
-The built-in client is not part of the stable distribution. Windows, Linux and
-macOS packages still install servers and export profiles for external clients.
-The [architecture decision](adr/0001-embedded-vpn.md) lists the planned
-privilege boundaries and per-platform acceptance gates.
+The Android package includes a preview of the built-in client. On desktop the
+portable app can import QR images, set up servers and export profiles without
+administrative privileges. A real system tunnel needs a separately installed
+owner. See [macOS](../macos/README.md), [Linux](../internal/vpn/linux/README.md)
+and [Windows](../internal/vpn/windows/README.md) for requirements and limitations.
+The [architecture decision](adr/0001-embedded-vpn.md) lists the privilege
+boundaries and per-platform acceptance gates.
 
 ## Android
 
 On a development machine with Android SDK 36, a recent NDK and Java 17 or
-newer, run `TUNVI_VPN_PREVIEW=1 make package-android` to build
+newer, run `make package-android` for the release host or
+`TUNVI_VPN_PREVIEW=1 make package-android` to build
 `dist/Tunvi-android-preview.apk`. The existing packaging script builds a Gio
 AAR, the Gradle host, and its unit tests. This debug APK uses the separate
 `io.github.honorens.tunvi.preview` identifier; it does not upgrade an installed
@@ -27,9 +31,8 @@ before distributing a signed build.
 ## Connecting
 
 On the completed setup screen, **Connect on this device** uses the link just
-issued by the installer. For a server set up elsewhere, choose **Connect to an
-existing server**, paste its link or import the QR, then select the profile
-and choose **Connect**. Importing does not run SSH and does not start a VPN.
+issued by the installer. For a server set up elsewhere, import the QR or
+paste the link, then choose **Connect**. Importing does not run SSH or start a VPN.
 Treat the source link and QR as credentials.
 
 Only strict routing is available in the preview. TCP, UDP and DNS are intended

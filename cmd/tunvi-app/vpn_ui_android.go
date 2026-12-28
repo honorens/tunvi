@@ -35,8 +35,9 @@ func configureVPN(opts *gui.Options) {
 		return nil
 	})
 	if err != nil || d.class == 0 {
-		return // The installer-only Gio host has no native VPN owner.
+		return // Do not offer a VPN without the matching Android host.
 	}
+	opts.Language, _, _ = d.text(context.Background(), "languageTag", "()[B")
 	opts.VPN = vpn.NewSession(d, vpn.Options{})
 	opts.Vault = d
 	opts.ScanFile = d.scan("importFile")
@@ -70,7 +71,7 @@ func (d *androidDriver) Cancel(ctx context.Context) error {
 }
 
 func (d *androidDriver) Load(ctx context.Context) (profile.Profile, error) {
-	link, _, err := d.text(ctx, "loadProfile")
+	link, _, err := d.text(ctx, "loadProfile", "()[B")
 	if err != nil || link == "" {
 		return profile.Profile{}, err
 	}
@@ -90,15 +91,25 @@ func (d *androidDriver) Delete(ctx context.Context) error {
 
 func (d *androidDriver) scan(method string) func(context.Context) (profile.Profile, error) {
 	return func(ctx context.Context) (profile.Profile, error) {
-		if err := d.command(ctx, method, "()I", vpn.Request{}); err != nil {
+		request, err := d.call(ctx, method, "()I", vpn.Request{})
+		if err != nil {
 			return profile.Profile{}, err
 		}
+		if request < 0 && request >= -int(vpn.CodeTimeout) {
+			return profile.Profile{}, vpn.Code(-request)
+		}
+		if request <= 0 {
+			return profile.Profile{}, vpn.CodeStatusUnavailable
+		}
+		defer func() {
+			_, _ = d.call(context.Background(), "cancelImport", "(I)I", vpn.Request{}, jni.Value(request))
+		}()
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		timer := time.NewTicker(200 * time.Millisecond)
 		defer timer.Stop()
 		for {
-			text, ready, err := d.text(ctx, "takeImportedProfile")
+			text, ready, err := d.text(ctx, "takeImportedProfile", "(I)[B", jni.Value(request))
 			if err != nil {
 				return profile.Profile{}, err
 			}
@@ -117,16 +128,16 @@ func (d *androidDriver) scan(method string) func(context.Context) (profile.Profi
 	}
 }
 
-func (d *androidDriver) text(ctx context.Context, name string) (text string, ready bool, err error) {
+func (d *androidDriver) text(ctx context.Context, name, signature string, args ...jni.Value) (text string, ready bool, err error) {
 	if ctx.Err() != nil {
 		return "", false, ctx.Err()
 	}
 	if err := jni.Do(d.vm, func(env jni.Env) error {
-		method := jni.GetStaticMethodID(env, d.class, name, "()Ljava/lang/String;")
-		value, err := jni.CallStaticObjectMethod(env, d.class, method)
+		method := jni.GetStaticMethodID(env, d.class, name, signature)
+		value, err := jni.CallStaticObjectMethod(env, d.class, method, args...)
 		if value != 0 {
 			defer jni.DeleteLocalRef(env, value)
-			text, ready = jni.GoString(env, jni.String(value)), true
+			text, ready = string(jni.GetByteArrayElements(env, jni.ByteArray(value))), true
 		}
 		return err
 	}); err != nil {
@@ -149,14 +160,13 @@ func (d *androidDriver) command(ctx context.Context, method, signature string, r
 	return nil
 }
 
-func (d *androidDriver) call(ctx context.Context, method, signature string, request vpn.Request) (int, error) {
+func (d *androidDriver) call(ctx context.Context, method, signature string, request vpn.Request, args ...jni.Value) (int, error) {
 	if ctx.Err() != nil {
 		return 0, vpn.CodeTimeout
 	}
 	var result int
 	err := jni.Do(d.vm, func(env jni.Env) error {
 		id := jni.GetStaticMethodID(env, d.class, method, signature)
-		var args []jni.Value
 		if method == "connect" || method == "saveProfile" {
 			link := jni.JavaString(env, request.Profile.Link())
 			defer jni.DeleteLocalRef(env, jni.Object(link))

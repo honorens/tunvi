@@ -67,6 +67,7 @@ func newHarness(t *testing.T, b *fakeBackend) *harness {
 		t.Fatal(err)
 	}
 	h.App = a
+	h.show(screenForm)
 	return h
 }
 
@@ -133,8 +134,8 @@ func TestProblem(t *testing.T) {
 	h.server.SetText("203.0.113.7")
 	h.start.Click()
 	h.waitFor(screenProblem)
-	if !h.showMore || len(h.log) != 2 {
-		t.Errorf("more options %v, log %q", h.showMore, h.log)
+	if h.problem.Code != deploy.CodeExists || len(h.log) != 2 {
+		t.Fatal("the replacement conflict or its diagnostic was lost")
 	}
 	h.Back()
 	h.waitFor(screenForm)

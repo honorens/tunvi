@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"net/netip"
 	"sync"
 
@@ -36,6 +37,10 @@ type Options struct {
 	// the platform's VPN exemption or binding and return an error if it cannot.
 	// It must return promptly, must not retain the fd, and must not call Close.
 	Protect func(network, address string, fd uintptr) error
+	// DialStream is an alternative to Protect for a platform that owns the
+	// transport socket outside this process. It must honor cancellation and
+	// return a fresh stream to the pinned endpoint only. Supply exactly one.
+	DialStream func(context.Context) (net.Conn, error)
 }
 
 const (
@@ -77,7 +82,7 @@ func start(ctx context.Context, opts Options, outbound func(profile.Profile, net
 	}
 	endpoint := netip.AddrPortFrom(opts.Endpoint, opts.Profile.Port())
 	config, err := outbound(opts.Profile, endpoint)
-	if err != nil || opts.Protect == nil || mtu < 576 || mtu > packetMax {
+	if err != nil || (opts.Protect == nil) == (opts.DialStream == nil) || mtu < 576 || mtu > packetMax {
 		return nil, startupError(packets, errConfig)
 	}
 	if err := ctx.Err(); err != nil {
@@ -90,7 +95,7 @@ func start(ctx context.Context, opts Options, outbound func(profile.Profile, net
 	ctx, cancel := context.WithCancelCause(ctx)
 	gate := &dialGate{
 		ctx: ctx, fail: cancel, endpoint: endpoint, protect: opts.Protect,
-		conns: make(map[*protectedConn]struct{}),
+		stream: opts.DialStream, conns: make(map[*protectedConn]struct{}),
 	}
 	instance, handler, err := assemble(ctx, config, gate)
 	if err != nil {

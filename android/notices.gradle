@@ -1,0 +1,92 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+import java.util.zip.ZipFile
+
+abstract class AndroidNotices extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getArchives()
+
+    @Input
+    abstract MapProperty<String, String> getCoordinates()
+
+    @OutputDirectory
+    abstract DirectoryProperty getAssetsDirectory()
+
+    @Inject
+    abstract FileSystemOperations getFileSystem()
+
+    @TaskAction
+    void generate() {
+        File output = assetsDirectory.dir('licenses/android').get().asFile
+        fileSystem.delete { delete(assetsDirectory) }
+        output.mkdirs()
+        List<String> lines = [
+                'Tunvi Android runtime libraries and source versions',
+                'Apache License 2.0: see Apache-2.0.txt and the upstream notices below.',
+                ''
+        ]
+        archives.files.sort { coordinates.get()[it.name] }.each { File archive ->
+            String coordinate = coordinates.get()[archive.name]
+            String group = coordinate.split(':')[0]
+            String source
+            switch (group) {
+                case ~/androidx\..+/:
+                    source = 'https://android.googlesource.com/platform/frameworks/support/'
+                    break
+                case 'com.google.zxing':
+                    source = 'https://github.com/zxing/zxing'
+                    break
+                case 'com.google.guava':
+                    source = 'https://github.com/google/guava'
+                    break
+                case 'org.jetbrains':
+                    source = 'https://github.com/JetBrains/java-annotations'
+                    break
+                case 'org.jetbrains.kotlin':
+                    source = 'https://github.com/JetBrains/kotlin'
+                    break
+                case 'org.jetbrains.kotlinx':
+                    source = 'https://github.com/Kotlin/kotlinx.coroutines'
+                    break
+                case 'org.jspecify':
+                    source = 'https://github.com/jspecify/jspecify'
+                    break
+                default:
+                    throw new GradleException("Review the license for new Android runtime dependency $coordinate")
+            }
+            lines.add("$coordinate — $source".toString())
+            // Android's resource merge does not retain licenses at the root
+            // of an AAR. Preserve both AAR and JVM JAR notices verbatim.
+            new ZipFile(archive).withCloseable { zip ->
+                zip.entries().each { entry ->
+                    if (!entry.directory && entry.name ==~ /(?i)(?:META-INF\/(?:[\w.-]+\/)*)?(?:LICENSE|NOTICE|COPYING)[\w.-]*/) {
+                        String path = "${coordinate.replace(':', '/')}/${entry.name}"
+                        File destination = new File(output, path)
+                        destination.parentFile.mkdirs()
+                        destination.withOutputStream { stream ->
+                            zip.getInputStream(entry).withCloseable { stream << it }
+                        }
+                    }
+                }
+            }
+        }
+        new File(output, 'SOURCES.txt').setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def runtime = variant.runtimeConfiguration.incoming.artifactView {
+            componentFilter { it instanceof ModuleComponentIdentifier }
+        }.artifacts
+        def notices = tasks.register("generate${variant.name.capitalize()}AndroidNotices", AndroidNotices) {
+            archives.from(runtime.artifactFiles)
+            coordinates.set(runtime.resolvedArtifacts.map { artifacts ->
+                artifacts.collectEntries { [(it.file.name): it.id.componentIdentifier.displayName] }
+            })
+            assetsDirectory.set(layout.buildDirectory.dir("generated/androidNotices/${variant.name}"))
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(notices) { it.assetsDirectory }
+    }
+}
