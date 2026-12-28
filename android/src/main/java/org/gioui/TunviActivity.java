@@ -23,7 +23,7 @@ public final class TunviActivity extends ComponentActivity {
         layer.addView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(layer);
-        view.onIntentEvent(getIntent());
+        deliverIntent(getIntent(), state == null);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (view.backPressed()) return;
@@ -39,7 +39,18 @@ public final class TunviActivity extends ComponentActivity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        view.onIntentEvent(intent);
+        deliverIntent(intent, true);
+    }
+
+    private void deliverIntent(Intent intent, boolean fresh) {
+        if (intent != null && "tunvi".equals(intent.getScheme())) {
+            if (fresh) AndroidHost.receiveInvite(this, intent);
+            // Don't retain a credential-bearing URI in this Activity's current Intent
+            // or send it through Gio a second time.
+            setIntent(new Intent(Intent.ACTION_MAIN).setComponent(getComponentName()));
+        } else {
+            view.onIntentEvent(intent);
+        }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {

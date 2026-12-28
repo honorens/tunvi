@@ -3,6 +3,9 @@
 
 @import UIKit;
 
+// Implemented by the Go app archive. The string is borrowed only for this call.
+extern void tunviInviteURL(char *url);
+
 // Implemented by Gio (gioui.org/app/framework_ios.h).
 @interface GioViewController : UIViewController
 @end
@@ -33,6 +36,14 @@
 	self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
 	self.window.rootViewController = [[RootViewController alloc] initWithNibName:nil bundle:nil];
 	[self.window makeKeyAndVisible];
+	[self scene:scene openURLContexts:options.URLContexts];
+}
+
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
+	for (UIOpenURLContext *context in URLContexts) {
+		__attribute__((objc_precise_lifetime)) NSString *url = context.URL.absoluteString;
+		tunviInviteURL((char *)url.UTF8String);
+	}
 }
 
 - (void)windowScene:(UIWindowScene *)windowScene

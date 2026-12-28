@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "Защищённое хранилище недоступно. Серверы не будут сохранены.",
   "Open Tunvi": "Открыть Tunvi",
   "Quit Tunvi": "Выйти из Tunvi",
-  "No servers yet": "Серверов пока нет"
+  "No servers yet": "Серверов пока нет",
+  "Choose a file": "Выбрать файл",
+  "Listen for a connection": "Ожидать подключения",
+  "Stop listening": "Прекратить ожидание",
+  "Listening… Play the sound on another device.": "Ожидание… Воспроизведите звук на другом устройстве.",
+  "Tap to allow microphone": "Нажмите, чтобы разрешить доступ к микрофону",
+  "Microphone unavailable. Try again.": "Микрофон недоступен. Повторите попытку.",
+  "No Tunvi connection was found.": "Подключение Tunvi не найдено.",
+  "Copy invitation link": "Копировать ссылку-приглашение",
+  "Play connection sound": "Воспроизвести звук подключения",
+  "Stop sound": "Остановить звук",
+  "Save connection sound": "Сохранить звук подключения",
+  "Could not play the sound.": "Не удалось воспроизвести звук.",
+  "Could not save the sound.": "Не удалось сохранить звук.",
+  "Share only with someone you trust.": "Делитесь только с теми, кому доверяете."
 }

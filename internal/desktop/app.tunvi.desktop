@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Tunvi
+Comment=Connect to your own VPN server
+Exec=tunvi-app %u
+Icon=tunvi
+Terminal=false
+Categories=Network;
+MimeType=x-scheme-handler/tunvi;

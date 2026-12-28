@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "সুরক্ষিত স্টোরেজ পাওয়া যাচ্ছে না। আপনার সার্ভারগুলো সংরক্ষণ করা হবে না।",
   "Open Tunvi": "Tunvi খুলুন",
   "Quit Tunvi": "Tunvi বন্ধ করুন",
-  "No servers yet": "এখনও কোনো সার্ভার নেই"
+  "No servers yet": "এখনও কোনো সার্ভার নেই",
+  "Choose a file": "ফাইল বেছে নিন",
+  "Listen for a connection": "সংযোগের জন্য অপেক্ষা করুন",
+  "Stop listening": "অপেক্ষা বন্ধ করুন",
+  "Listening… Play the sound on another device.": "অপেক্ষা করা হচ্ছে… অন্য ডিভাইসে শব্দটি চালান।",
+  "Tap to allow microphone": "মাইক্রোফোনের অনুমতি দিতে ট্যাপ করুন",
+  "Microphone unavailable. Try again.": "মাইক্রোফোন পাওয়া যাচ্ছে না। আবার চেষ্টা করুন।",
+  "No Tunvi connection was found.": "কোনো Tunvi সংযোগ পাওয়া যায়নি।",
+  "Copy invitation link": "আমন্ত্রণ লিংক কপি করুন",
+  "Play connection sound": "সংযোগের শব্দ চালান",
+  "Stop sound": "শব্দ বন্ধ করুন",
+  "Save connection sound": "সংযোগের শব্দ সংরক্ষণ করুন",
+  "Could not play the sound.": "শব্দটি চালানো যায়নি।",
+  "Could not save the sound.": "শব্দটি সংরক্ষণ করা যায়নি।",
+  "Share only with someone you trust.": "শুধু যাঁকে বিশ্বাস করেন তাঁর সঙ্গেই শেয়ার করুন।"
 }

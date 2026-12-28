@@ -25,12 +25,19 @@ The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, n
 | `make ios` | generate the Xcode project; its scheme contains a UI test for a connected device |
 
 Linux needs the packages in `.github/linux-packages.txt`, plus `zenity` at runtime for the
-image picker. Live scanning uses V4L2 and the signed-in user's video-device permissions.
+file picker. Live scanning uses V4L2 and the signed-in user's video-device permissions.
 Windows uses Media Foundation and respects the desktop camera privacy setting.
-On macOS use the packaged app for camera access; `make app` has no privacy usage description.
+On macOS use the packaged app for camera and microphone access; `make app` has no
+privacy usage descriptions.
 Android uses Camera2; both Apple hosts use AVFoundation. Hosts supply upright grayscale frames
 to `internal/camera`, which decodes the viewfinder crop in memory. The preview, file picker
-and clipboard all share the same profile validator. No capture is stored or uploaded.
+and clipboard all share the same profile validator. Live captures are not stored or uploaded.
+
+`internal/invite` decodes connection files and a shared PCM WAV format. Native hosts
+record at 48 kHz mono; the app does not need the microphone for file import. The
+invitation landing page in `site/open` is served by `pages.yml`; the access link is
+in the URL fragment, not sent in the HTTP request. The browser opens the native
+`tunvi://` handler only after a tap. To test the page: `node --test site/open/open.test.cjs`.
 
 The tunnel is baked into images once per window size (`internal/gui/tunnel_bake.go`), and a frame
 mostly copies rectangles from them. Keep it that way: in Gio every path, scaled image or stroke in a

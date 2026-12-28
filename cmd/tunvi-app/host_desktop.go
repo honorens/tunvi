@@ -4,6 +4,7 @@ package main
 
 import (
 	"log"
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -22,6 +23,8 @@ type host struct {
 
 	mu        sync.Mutex
 	window    *app.Window // nil while the app is only in the tray
+	hasOpened bool
+	ready     bool // Gio has delivered the first window configuration
 	minimized bool
 	quitting  bool
 	wake      chan struct{} // the window is wanted, or the app quits
@@ -30,14 +33,24 @@ type host struct {
 // newHost returns nil if the app is already running; that one opens its window.
 func newHost(data string) *host {
 	h := &host{wake: make(chan struct{}, 1)}
-	instance, err := desktop.Claim(filepath.Join(data, "app.sock"), h.open)
+	launch := desktop.LaunchURL(os.Args[1:])
+	instance, err := desktop.Claim(filepath.Join(data, "app.sock"), launch, func(url string) {
+		if url == "" {
+			h.open()
+		} else {
+			receiveInviteURL(url)
+		}
+	})
 	if err != nil {
-		log.Printf("several instances may run at once: %v", err)
+		log.Printf("Tunvi launch coordination: %v", err)
 	}
 	if instance == nil {
 		return nil
 	}
 	h.instance = instance
+	if launch != "" {
+		receiveInviteURL(launch)
+	}
 	return h
 }
 
@@ -57,11 +70,18 @@ func (h *host) configure(opts *gui.Options) {
 func (h *host) start(ui *gui.App) {
 	h.tray.start(h, ui)
 	watchReopen(h.open)
+	go func() {
+		if err := registerOpenURL(); err != nil {
+			log.Printf("Tunvi protocol registration: %v", err)
+		}
+	}()
 }
+
+func (h *host) openForInvite() { h.open() }
 
 func (h *host) opened(w *app.Window) {
 	h.mu.Lock()
-	h.window, h.minimized = w, false
+	h.window, h.hasOpened, h.ready, h.minimized = w, true, false, false
 	h.mu.Unlock()
 	showInDock(true)
 }
@@ -85,7 +105,7 @@ func (h *host) closed() bool {
 
 func (h *host) setMinimized(minimized bool) {
 	h.mu.Lock()
-	h.minimized = minimized
+	h.ready, h.minimized = true, minimized
 	h.mu.Unlock()
 }
 
@@ -101,11 +121,17 @@ func (h *host) invalidate() {
 // open shows the window, whatever state it is in.
 func (h *host) open() {
 	h.mu.Lock()
-	w, minimized := h.window, h.minimized
+	w, minimized, ready, hasOpened, quitting := h.window, h.minimized, h.ready, h.hasOpened, h.quitting
 	h.mu.Unlock()
+	if !hasOpened || quitting {
+		return // the first window opens automatically; don't queue an extra one
+	}
 	if w == nil {
 		h.signal()
 		return
+	}
+	if !ready {
+		return // Gio is already bringing this window up
 	}
 	if minimized {
 		w.Option(app.Windowed.Option())

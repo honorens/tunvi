@@ -1,82 +1,114 @@
 //go:build !android && !ios
 
-// Package desktop supplies native file import and credential storage for Gio.
+// Package desktop supplies native desktop integration for Gio.
 package desktop
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 
-	"github.com/makiuchi-d/gozxing"
-	"github.com/makiuchi-d/gozxing/multi/qrcode"
 	"github.com/ncruces/zenity"
-	_ "golang.org/x/image/webp"
 
+	"github.com/honorens/tunvi/internal/invite"
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
-var errImage = errors.New("expected one Tunvi QR code")
+var errFile = errors.New("could not open the Tunvi invite file")
 
-// PickCode opens the system image chooser and imports a single profile.
-func PickCode(ctx context.Context) (profile.Profile, error) {
-	path, err := zenity.SelectFile(zenity.Context(ctx), zenity.FileFilter{
-		Name: "QR", Patterns: []string{"*.png", "*.jpg", "*.jpeg", "*.webp"}, CaseFold: true,
+// PickInvite uses the native picker and detects QR pictures, text and WAV by
+// content after selection. The all-files option also accepts extensionless
+// invites or invites with a custom filename.
+func PickInvite(ctx context.Context) (profile.Profile, error) {
+	path, err := zenity.SelectFile(zenity.Context(ctx), zenity.FileFilters{
+		{Name: "Tunvi", Patterns: []string{"*.txt", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.wav"}, CaseFold: true},
+		{Patterns: []string{"*"}},
 	})
-	if errors.Is(err, zenity.ErrCanceled) || ctx.Err() != nil {
-		return profile.Profile{}, context.Canceled
+	if err := dialogError(ctx, err); err != nil {
+		return profile.Profile{}, err
 	}
-	if err != nil {
-		return profile.Profile{}, errImage
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return profile.Profile{}, errImage
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return profile.Profile{}, errFile
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return profile.Profile{}, errImage
+		return profile.Profile{}, errFile
 	}
 	defer f.Close()
-	return decodeCode(ctx, f)
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return profile.Profile{}, errFile
+	}
+	return readInvite(ctx, f)
 }
 
-func decodeCode(ctx context.Context, src io.Reader) (profile.Profile, error) {
-	if err := ctx.Err(); err != nil {
-		return profile.Profile{}, err
-	}
-	// Decode the same bounded snapshot we inspected, even if the file changes.
-	const maxBytes = 16 << 20
-	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
-	if err != nil || len(data) > maxBytes {
-		return profile.Profile{}, errImage
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width < 21 || cfg.Height < 21 || cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width*cfg.Height > 16<<20 {
-		return profile.Profile{}, errImage
-	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return profile.Profile{}, errImage
-	}
-	if err := ctx.Err(); err != nil {
-		return profile.Profile{}, err
-	}
-	bitmap, err := gozxing.NewBinaryBitmapFromImage(img)
-	if err != nil {
-		return profile.Profile{}, errImage
-	}
-	codes, err := qrcode.NewQRCodeMultiReader().DecodeMultiple(bitmap, map[gozxing.DecodeHintType]any{gozxing.DecodeHintType_TRY_HARDER: true})
+func readInvite(ctx context.Context, src io.Reader) (profile.Profile, error) {
+	p, err := invite.Read(cancelReader{ctx, src})
 	if ctx.Err() != nil {
 		return profile.Profile{}, ctx.Err()
 	}
-	if err != nil || len(codes) != 1 {
-		return profile.Profile{}, errImage
+	return p, err
+}
+
+type cancelReader struct {
+	ctx context.Context
+	src io.Reader
+}
+
+func (r cancelReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
 	}
-	return profile.Parse(codes[0].GetText())
+	return r.src.Read(p)
+}
+
+// SaveAudio exports the complete generated WAV using the native save dialog.
+// Files contain credentials, so use private permissions where supported.
+func SaveAudio(ctx context.Context, wav []byte) error {
+	path, err := zenity.SelectFileSave(zenity.Context(ctx), zenity.ConfirmOverwrite(),
+		zenity.Filename("Tunvi.wav"), zenity.FileFilter{Name: "WAV", Patterns: []string{"*.wav"}, CaseFold: true})
+	if err := dialogError(ctx, err); err != nil {
+		return err
+	}
+	return replaceFile(ctx, path, wav, 0o600)
+}
+
+func dialogError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, zenity.ErrCanceled) {
+		return context.Canceled
+	}
+	return err
+}
+
+func replaceFile(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".tunvi-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if mode != 0o600 {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
 }

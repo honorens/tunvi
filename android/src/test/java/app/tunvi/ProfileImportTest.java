@@ -29,6 +29,13 @@ public class ProfileImportTest {
                 ProfileImport.candidate("vless://" + "ä".repeat(ProfileImport.LINK_LIMIT / 2)));
     }
 
+    @Test public void acceptsTunviInviteUrlsWithoutAcceptingOtherWebLinks() throws Exception {
+        for (String url : new String[]{"tunvi://open/#YWJj", "https://honorens.github.io/tunvi/open/#YWJj"}) {
+            assertEquals(url, decode(url, false));
+        }
+        assertEquals(ProfileImport.FAILED, decode("https://example.com/tunvi/open/#YWJj", false));
+    }
+
     private static String decode(String content, boolean inverted) throws Exception {
         BitMatrix qr = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 256, 256);
         int[] pixels = new int[qr.getHeight() * qr.getWidth()];

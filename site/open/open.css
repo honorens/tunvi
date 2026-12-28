@@ -1,0 +1,95 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.55;
+  color: #1b2125;
+  background-color: #fbf6ed;
+  --link: #144b82;
+  --button: #223746;
+  --button-hover: #304e63;
+  --button-text: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: #f9f4eb;
+    background-color: #1b2125;
+    --link: #a6d4ff;
+    --button: #ffda91;
+    --button-hover: #ffe6b2;
+    --button-text: #1b2125;
+  }
+}
+
+main {
+  max-width: 36rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+}
+
+h1, h2 {
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 1.125rem;
+}
+
+section {
+  margin-top: 2rem;
+}
+
+ul {
+  padding-inline-start: 1.5em;
+}
+
+li + li {
+  margin-top: 0.5em;
+}
+
+a {
+  color: var(--link);
+}
+
+button {
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.75em 1.25em;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  background-color: var(--button);
+  color: var(--button-text);
+  font: inherit;
+  font-size: 1.125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover {
+  background-color: var(--button-hover);
+}
+
+.secondary {
+  width: auto;
+  min-height: 2.75rem;
+  margin-inline-end: 0.25em;
+  padding: 0.3em 0.65em;
+  border-color: currentColor;
+  background-color: transparent;
+  color: var(--link);
+  font-size: 1rem;
+}
+
+.secondary:hover {
+  background-color: var(--button);
+  color: var(--button-text);
+}
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+
+.privacy {
+  margin-top: 2rem;
+}

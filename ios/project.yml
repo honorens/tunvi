@@ -19,6 +19,8 @@ targets:
       - Sources
       - ../cmd/tunvi-app/camera_darwin.m
       - ../cmd/tunvi-app/TunviCamera.h
+      - ../cmd/tunvi-app/audio_darwin.m
+      - ../cmd/tunvi-app/TunviAudio.h
       - ../cmd/tunvi-app/vpn_credential_darwin.m
       - ../cmd/tunvi-app/TunnelCredential.h
       - ../cmd/tunvi-app/vpn_manager_darwin.m
@@ -46,9 +48,7 @@ targets:
       - sdk: AVFoundation.framework
       - sdk: CoreMedia.framework
       - sdk: CoreVideo.framework
-      - sdk: ImageIO.framework
       - sdk: UniformTypeIdentifiers.framework
-      - sdk: Vision.framework
       - target: TunviPacketTunnel
         embed: true
     preBuildScripts:
@@ -67,6 +67,11 @@ targets:
         UIViewControllerBasedStatusBarAppearance: true
         NSLocalNetworkUsageDescription: Needed only if the server you set up is in your own network.
         NSCameraUsageDescription: Scan a Tunvi server QR code with the camera. Tunvi does not save camera images.
+        NSMicrophoneUsageDescription: Listen for a Tunvi invite. Tunvi does not save microphone recordings.
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.honorens.tunvi
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [tunvi]
         TunviKeychainAccessGroup: $(AppIdentifierPrefix)io.github.honorens.tunvi.vpn
         TunviProfileAccessGroup: $(AppIdentifierPrefix)io.github.honorens.tunvi.profiles
         TunviPacketProviderIdentifier: io.github.honorens.tunvi.packet

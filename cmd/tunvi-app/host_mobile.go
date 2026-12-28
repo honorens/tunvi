@@ -20,6 +20,7 @@ func (h *host) opened(w *app.Window)   { h.window.Store(w) }
 func (h *host) closed() bool           { return false }
 func (h *host) setMinimized(bool)      {}
 func (h *host) close()                 {}
+func (h *host) openForInvite()         {}
 
 func (h *host) invalidate() {
 	if w := h.window.Load(); w != nil {

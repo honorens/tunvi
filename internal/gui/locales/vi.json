@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "Bộ lưu trữ được bảo vệ không khả dụng. Máy chủ sẽ không được lưu.",
   "Open Tunvi": "Mở Tunvi",
   "Quit Tunvi": "Thoát Tunvi",
-  "No servers yet": "Chưa có máy chủ nào"
+  "No servers yet": "Chưa có máy chủ nào",
+  "Choose a file": "Chọn tệp",
+  "Listen for a connection": "Chờ kết nối",
+  "Stop listening": "Dừng chờ",
+  "Listening… Play the sound on another device.": "Đang chờ… Phát âm thanh trên thiết bị khác.",
+  "Tap to allow microphone": "Nhấn để cho phép dùng micrô",
+  "Microphone unavailable. Try again.": "Micrô không khả dụng. Thử lại.",
+  "No Tunvi connection was found.": "Không tìm thấy kết nối Tunvi.",
+  "Copy invitation link": "Sao chép liên kết mời",
+  "Play connection sound": "Phát âm thanh kết nối",
+  "Stop sound": "Dừng âm thanh",
+  "Save connection sound": "Lưu âm thanh kết nối",
+  "Could not play the sound.": "Không thể phát âm thanh.",
+  "Could not save the sound.": "Không thể lưu âm thanh.",
+  "Share only with someone you trust.": "Chỉ chia sẻ với người bạn tin tưởng."
 }

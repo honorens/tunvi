@@ -1,6 +1,8 @@
 package app.tunvi;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -23,7 +25,8 @@ import java.nio.charset.StandardCharsets;
 public final class ProfileImportDeviceTest {
     private static final String LINK = "vless://profile@tunvi.example:443#fixture";
 
-    @Test public void readsPhotosAndTextDocuments() throws Exception {
+    @SuppressWarnings("deprecation") // WEBP is also supported on API 24.
+    @Test public void readsPhotosTextAndWaveDocuments() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File image = File.createTempFile("test-qr-", ".png", context.getCacheDir());
         try {
@@ -37,22 +40,35 @@ public final class ProfileImportDeviceTest {
                 }
             }
             Bitmap bitmap = Bitmap.createBitmap(pixels, edge, edge, Bitmap.Config.ARGB_8888);
-            try (FileOutputStream output = new FileOutputStream(image)) {
-                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output));
+            Uri document = Uri.fromFile(image);
+            try {
+                for (Bitmap.CompressFormat format : new Bitmap.CompressFormat[]{
+                        Bitmap.CompressFormat.PNG, Bitmap.CompressFormat.JPEG, Bitmap.CompressFormat.WEBP}) {
+                    try (FileOutputStream output = new FileOutputStream(image)) {
+                        assertTrue(bitmap.compress(format, 100, output));
+                    }
+                    assertEquals(LINK, new String(ProfileImport.document(context, document, new CancellationSignal()),
+                            StandardCharsets.UTF_8));
+                }
             } finally {
                 bitmap.recycle();
             }
-            Uri document = Uri.fromFile(image);
-            assertEquals(LINK, ProfileImport.document(context, document, new CancellationSignal()));
 
             CancellationSignal canceled = new CancellationSignal();
             canceled.cancel();
-            assertEquals(ProfileImport.FAILED, ProfileImport.document(context, document, canceled));
+            assertNull(ProfileImport.document(context, document, canceled));
 
             try (FileOutputStream output = new FileOutputStream(image)) {
                 output.write(("\ufeff" + LINK + "\n").getBytes(StandardCharsets.UTF_8));
             }
-            assertEquals(LINK, ProfileImport.document(context, document, new CancellationSignal()));
+            assertEquals(LINK, new String(ProfileImport.document(context, document, new CancellationSignal()),
+                    StandardCharsets.UTF_8));
+
+            byte[] wave = { 'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'A', 'V', 'E' };
+            try (FileOutputStream output = new FileOutputStream(image)) {
+                output.write(wave);
+            }
+            assertArrayEquals(wave, ProfileImport.document(context, document, new CancellationSignal()));
         } finally {
             image.delete();
         }

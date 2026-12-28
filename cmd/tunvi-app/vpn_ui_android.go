@@ -2,14 +2,12 @@ package main
 
 import (
 	"context"
-	"time"
 
 	"gioui.org/app"
 	"git.wow.st/gmp/jni"
 
 	"github.com/honorens/tunvi/internal/gui"
 	"github.com/honorens/tunvi/internal/vpn"
-	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
 type androidDriver struct {
@@ -40,8 +38,11 @@ func configureVPN(opts *gui.Options) {
 	opts.Language, _, _ = d.text(context.Background(), "languageTag", "()[B")
 	opts.VPN = vpn.NewSession(d, vpn.Options{})
 	opts.Vault = d
-	opts.ScanFile = d.scan("importFile")
+	opts.ScanFile = d.scanFile
 	opts.Camera = d.camera
+	opts.ListenAudio = d.listenAudio
+	opts.PlayAudio = d.playAudio
+	opts.SaveAudio = d.saveAudio
 }
 
 func (d *androidDriver) Query(ctx context.Context) (vpn.SystemSnapshot, error) {
@@ -83,61 +84,29 @@ func (d *androidDriver) Save(ctx context.Context, text string) error {
 	return d.command(ctx, "saveServers", "(Ljava/lang/String;)I", text)
 }
 
-func (d *androidDriver) scan(method string) func(context.Context) (profile.Profile, error) {
-	return func(ctx context.Context) (profile.Profile, error) {
-		request, err := d.call(ctx, method, "()I")
-		if err != nil {
-			return profile.Profile{}, err
-		}
-		if request < 0 && request >= -int(vpn.CodeTimeout) {
-			return profile.Profile{}, vpn.Code(-request)
-		}
-		if request <= 0 {
-			return profile.Profile{}, vpn.CodeStatusUnavailable
-		}
-		defer func() {
-			_, _ = d.call(context.Background(), "cancelImport", "(I)I", request)
-		}()
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		timer := time.NewTicker(200 * time.Millisecond)
-		defer timer.Stop()
-		for {
-			text, ready, err := d.text(ctx, "takeImportedProfile", "(I)[B", jni.Value(request))
-			if err != nil {
-				return profile.Profile{}, err
-			}
-			if ready {
-				if text == "" {
-					return profile.Profile{}, context.Canceled
-				}
-				return profile.Parse(text)
-			}
-			select {
-			case <-ctx.Done():
-				return profile.Profile{}, ctx.Err()
-			case <-timer.C:
-			}
-		}
-	}
+func (d *androidDriver) text(ctx context.Context, name, signature string, args ...jni.Value) (string, bool, error) {
+	data, err := d.bytes(ctx, name, signature, args...)
+	return string(data), data != nil, err
 }
 
-func (d *androidDriver) text(ctx context.Context, name, signature string, args ...jni.Value) (text string, ready bool, err error) {
+func (d *androidDriver) bytes(ctx context.Context, name, signature string, args ...jni.Value) (data []byte, err error) {
 	if ctx.Err() != nil {
-		return "", false, ctx.Err()
+		return nil, ctx.Err()
 	}
 	if err := jni.Do(d.vm, func(env jni.Env) error {
 		method := jni.GetStaticMethodID(env, d.class, name, signature)
 		value, err := jni.CallStaticObjectMethod(env, d.class, method, args...)
 		if value != 0 {
 			defer jni.DeleteLocalRef(env, value)
-			text, ready = string(jni.GetByteArrayElements(env, jni.ByteArray(value))), true
+			if err == nil {
+				data = jni.GetByteArrayElements(env, jni.ByteArray(value))
+			}
 		}
 		return err
 	}); err != nil {
-		return "", false, vpn.CodeStatusUnavailable
+		return nil, vpn.CodeStatusUnavailable
 	}
-	return text, ready, nil
+	return data, nil
 }
 
 func (d *androidDriver) command(ctx context.Context, method, signature string, args ...any) error {
@@ -154,7 +123,7 @@ func (d *androidDriver) command(ctx context.Context, method, signature string, a
 	return nil
 }
 
-// call invokes a static method that takes strings and integers.
+// call invokes a static method that returns an integer.
 func (d *androidDriver) call(ctx context.Context, method, signature string, args ...any) (int, error) {
 	if ctx.Err() != nil {
 		return 0, vpn.CodeTimeout
@@ -166,10 +135,16 @@ func (d *androidDriver) call(ctx context.Context, method, signature string, args
 			switch arg := arg.(type) {
 			case int:
 				values = append(values, jni.Value(arg))
+			case jni.Object:
+				values = append(values, jni.Value(arg))
 			case string:
 				text := jni.JavaString(env, arg)
 				defer jni.DeleteLocalRef(env, jni.Object(text))
 				values = append(values, jni.Value(text))
+			case []byte:
+				array := jni.NewByteArray(env, arg)
+				defer jni.DeleteLocalRef(env, jni.Object(array))
+				values = append(values, jni.Value(array))
 			}
 		}
 		value, err := jni.CallStaticIntMethod(env, d.class, jni.GetStaticMethodID(env, d.class, method, signature), values...)

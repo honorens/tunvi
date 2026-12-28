@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"gioui.org/app"
 	"gioui.org/io/event"
@@ -17,9 +18,29 @@ import (
 	"github.com/honorens/tunvi/internal/clients"
 	"github.com/honorens/tunvi/internal/deploy"
 	"github.com/honorens/tunvi/internal/gui"
+	"github.com/honorens/tunvi/internal/invite"
+	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
 const phone = runtime.GOOS == "android" || runtime.GOOS == "ios"
+
+// Native activations can arrive before Gio or the credential store is ready.
+// Limit the queue and never block a native UI callback.
+var incomingInvites = make(chan profile.Profile, 8)
+
+func receiveInviteURL(raw string) {
+	if !strings.HasPrefix(raw, "tunvi://") {
+		return
+	}
+	p, err := invite.Parse(raw)
+	if err != nil {
+		return
+	}
+	select {
+	case incomingInvites <- p:
+	default:
+	}
+}
 
 func main() {
 	go func() {
@@ -28,6 +49,15 @@ func main() {
 		}
 		os.Exit(0)
 	}()
+	if runtime.GOOS == "darwin" {
+		app.Events(func(e event.Event) bool {
+			if activation, ok := e.(app.URLEvent); ok && activation.URL != nil {
+				receiveInviteURL(activation.URL.String())
+			}
+			return true
+		})
+		return
+	}
 	app.Main()
 }
 
@@ -70,6 +100,17 @@ func run() error {
 	defer cancel()
 	go ui.Run(ctx)
 	host.start(ui)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case p := <-incomingInvites:
+				ui.ImportProfile(p)
+				host.openForInvite()
+			}
+		}
+	}()
 
 	// Each round is one window. In between the app lives in the tray.
 	for {

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Open a Tunvi invitation</title>
+  <link rel="stylesheet" href="./open.css">
+  <script src="./open.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Open a Tunvi invitation</h1>
+    <p id="status" role="status">This page needs JavaScript to open a Tunvi invitation.</p>
+    <button id="open" type="button" hidden>Open in Tunvi</button>
+
+    <section aria-labelledby="help">
+      <h2 id="help">If Tunvi doesn’t open</h2>
+      <ul>
+        <li>In a messaging app? Use <strong>Open in browser</strong> in this page’s menu, then try <strong>Open in Tunvi</strong> again.</li>
+        <li id="file-fallback" hidden>
+          <button id="download" class="secondary" type="button">Download invitation (.txt)</button>
+          In Tunvi, open the QR scanner, tap its folder button, and choose the file. Delete the file after importing.
+        </li>
+        <li>Need to install or update Tunvi? <a href="https://github.com/honorens/tunvi/releases/latest" target="_blank" rel="noopener noreferrer">Download Tunvi (opens in a new tab)</a>, then open the original invitation again.</li>
+        <li>Still stuck? Ask the sender privately for a QR code and scan it or import the QR image in Tunvi.</li>
+      </ul>
+    </section>
+    <p class="privacy">The invitation stays in the address so <strong>Open in browser</strong> works. It isn’t sent to the website. Treat the link and any downloaded file like a password.</p>
+  </main>
+</body>
+</html>

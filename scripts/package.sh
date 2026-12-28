@@ -39,7 +39,7 @@ case "${1:-}" in
     npm pack --silent --pack-destination dist "$package"
     ;;
   macos)
-    gogio -target macos -arch arm64,amd64 -o "$TMP/Tunvi.app"
+    gogio -target macos -arch arm64,amd64 -schemes tunvi -o "$TMP/Tunvi.app"
     app="$TMP/universal/Tunvi.app"
     mkdir -p "$TMP/universal"
     cp -R "$TMP/Tunvi.app/Tunvi_arm64.app" "$app"
@@ -51,7 +51,8 @@ case "${1:-}" in
       bash scripts/vpn-notices.sh "$app/Contents/Resources/Licenses/App" ./cmd/tunvi-app
       # shellcheck source=macos/signing.sh
       source macos/signing.sh
-      set_camera_usage "$app/Contents/Info.plist"
+      plutil -replace CFBundlePackageType -string APPL "$app/Contents/Info.plist"
+      set_capture_usage "$app/Contents/Info.plist"
       codesign --force --options runtime --entitlements macos/Portable.entitlements --sign "${MACOS_IDENTITY:--}" "$app"
       codesign --verify --strict "$app"
     fi
@@ -73,6 +74,7 @@ case "${1:-}" in
     mkdir -p "$TMP/$name"
     go build -trimpath -ldflags "$LDFLAGS" -o "$TMP/$name/tunvi-app" ./cmd/tunvi-app
     cp cmd/tunvi-app/appicon.png "$TMP/$name/tunvi.png"
+    cp internal/desktop/app.tunvi.desktop linux/Desktop.md "$TMP/$name/"
     targets=(./cmd/tunvi-app)
     if [[ ${TUNVI_VPN_PREVIEW:-0} == 1 ]]; then
       go build -trimpath -ldflags "$LDFLAGS" -o "$TMP/$name/tunvi-linux-helper" ./cmd/tunvi-linux-helper

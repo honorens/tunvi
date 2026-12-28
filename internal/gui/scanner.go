@@ -15,6 +15,7 @@ import (
 	"gioui.org/op/paint"
 
 	"github.com/honorens/tunvi/internal/camera"
+	"github.com/honorens/tunvi/internal/invite"
 	"github.com/honorens/tunvi/internal/vpn"
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
@@ -30,11 +31,22 @@ const (
 	pasting
 	validating
 	rejected
+	listening
+	audioPermission
+	noAudio
 )
+
+// ErrAudioPermission lets a native input distinguish denial from a missing
+// microphone. Permission is only requested while the import screen is open.
+var ErrAudioPermission = errors.New("microphone permission required")
+
+// An encoded invitation can be larger than a raw profile.
+const maxPastedInvite = 2 * profile.MaxLinkBytes
 
 type scanner struct {
 	state     scanState
 	requested bool
+	resumeQR  bool
 	pasteTag  *pasteRequest
 	frames    chan paint.ImageOp
 	preview   paint.ImageOp
@@ -44,6 +56,10 @@ type scanner struct {
 
 func (s scanner) busy() bool {
 	return s.state == picking || s.state == pasting || s.state == validating
+}
+
+func (s scanner) audioMode() bool {
+	return s.state == listening || s.state == audioPermission || s.state == noAudio
 }
 
 func (a *App) openImport(from screen) {
@@ -62,14 +78,17 @@ func (a *App) clearImport() {
 	a.scanner = scanner{}
 }
 
-// PauseCamera drops the last image as well as the stream. Regaining a window
-// must not turn on the camera without a new gesture.
+// PauseCamera drops the preview and stops window-owned capture and playback.
+// Regaining a window must not turn capture back on without a new gesture.
 func (a *App) PauseCamera() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.screen == screenImport && a.scanner.state == viewfinder {
+	if a.screen == screenImport && (a.scanner.state == viewfinder || a.scanner.state == listening) {
 		a.clearImport()
 		a.scanner.state = paused
+	}
+	if a.export.action == sharePlaying {
+		a.clearShare()
 	}
 }
 
@@ -83,7 +102,7 @@ func (a *App) startCamera(request bool) {
 				a.scanProfile(a.opts.ScanCamera)
 			}
 		} else {
-			a.scanner.state = noCamera
+			a.cameraUnavailable()
 		}
 		return
 	}
@@ -99,6 +118,23 @@ func (a *App) startCamera(request bool) {
 			}
 		})
 	})
+}
+
+func (a *App) cameraUnavailable() {
+	if a.opts.ListenAudio == nil {
+		a.scanner.state = noCamera
+		return
+	}
+	a.startAudio(false)
+}
+
+func (a *App) startAudio(resumeQR bool) {
+	if a.opts.ListenAudio == nil {
+		return
+	}
+	a.clearImport()
+	a.scanner.state, a.scanner.resumeQR = listening, resumeQR
+	a.scanProfile(a.opts.ListenAudio)
 }
 
 // The live stream and native picker share a single, cancelable import slot.
@@ -123,9 +159,17 @@ func (a *App) scanProfile(scan func(context.Context) (profile.Profile, error)) {
 					s.state = paused
 				}
 			case errors.Is(err, camera.ErrPermission), errors.Is(err, vpn.CodePermissionDenied):
-				s.state = permission
+				if s.requested && a.opts.ListenAudio != nil {
+					a.startAudio(false)
+				} else {
+					s.state = permission
+				}
 			case errors.Is(err, camera.ErrUnavailable):
-				s.state = noCamera
+				a.cameraUnavailable()
+			case errors.Is(err, ErrAudioPermission):
+				s.state = audioPermission
+			case s.state == listening && err != nil:
+				s.state = noAudio
 			case err != nil:
 				a.validateImport(profile.Profile{})
 			default:
@@ -133,6 +177,47 @@ func (a *App) scanProfile(scan func(context.Context) (profile.Profile, error)) {
 			}
 		})
 	}()
+}
+
+// ImportProfile receives a validated profile from a system link activation.
+// It never changes or starts an active VPN connection.
+func (a *App) ImportProfile(p profile.Profile) {
+	if !p.IsValid() {
+		return
+	}
+	a.mu.Lock()
+	if a.screen == screenWork {
+		// Do not dismiss an unattended installation in progress.
+		if a.vpn.add(p, false) {
+			a.saveServers()
+		}
+	} else {
+		a.acceptImport(p)
+	}
+	a.publishMenu()
+	a.mu.Unlock()
+	a.opts.Invalidate()
+}
+
+func (a *App) acceptImport(p profile.Profile) bool {
+	v := &a.vpn
+	if v.add(p, v.canConnect(a.vpnSnapshot())) {
+		v.command = vpn.CodeOK
+		a.saveServers()
+		a.show(screenWelcome)
+		return true
+	}
+	if p.IsValid() {
+		a.show(screenServers)
+		v.problem = "Remove a server before adding more."
+		return true
+	}
+	return false
+}
+
+func pastedInvite(text string) profile.Profile {
+	p, _ := invite.Parse(text)
+	return p
 }
 
 func (a *App) validateImport(p profile.Profile) {
@@ -156,8 +241,8 @@ func (a *App) updateImport(gtx layout.Context) {
 		if e, ok := gtx.Event(transfer.TargetFilter{Target: s.pasteTag, Type: clipboardText}); ok {
 			if data, ok := e.(transfer.DataEvent); ok {
 				// Do not put an imported credential in an editor's undo history.
-				value, _ := readPaste(data.Open(), profile.MaxLinkBytes, true)
-				a.validateImport(parsedProfile(value))
+				value, _ := readPaste(data.Open(), maxPastedInvite, true)
+				a.validateImport(pastedInvite(value))
 				return
 			}
 		}
@@ -170,16 +255,7 @@ func (a *App) updateImport(gtx layout.Context) {
 			return
 		}
 		// An active connection keeps its server; the new one joins the list.
-		if v.add(s.candidate, v.canConnect(a.vpnSnapshot())) {
-			v.command = vpn.CodeOK
-			a.saveServers()
-			a.show(screenWelcome)
-			return
-		}
-		if s.candidate.IsValid() {
-			// A valid profile that did not fit: offer the list for removal.
-			a.show(screenServers)
-			v.problem = "Remove a server before adding more."
+		if a.acceptImport(s.candidate) {
 			return
 		}
 		s.state, s.deadline = rejected, gtx.Now.Add(1100*time.Millisecond)
@@ -216,10 +292,22 @@ func (a *App) updateImport(gtx layout.Context) {
 		s.pasteTag = tag
 		a.readClipboard(gtx, tag, func(text string) {
 			if a.scanner.pasteTag == tag {
-				value, _ := readPaste(io.NopCloser(strings.NewReader(text)), profile.MaxLinkBytes, true)
-				a.validateImport(parsedProfile(value))
+				value, _ := readPaste(io.NopCloser(strings.NewReader(text)), maxPastedInvite, true)
+				a.validateImport(pastedInvite(value))
 			}
 		})
+	case a.opts.ListenAudio != nil && v.microphone.Clicked(gtx):
+		switch {
+		case s.audioMode() && s.resumeQR:
+			a.startCamera(false)
+		case s.audioMode():
+			a.clearImport()
+			a.scanner.state = paused
+		default:
+			a.startAudio(s.state == viewfinder || s.state == permission)
+		}
+	case v.audioRetry.Clicked(gtx) && (s.state == audioPermission || s.state == noAudio):
+		a.startAudio(s.resumeQR)
 	case v.camera.Clicked(gtx):
 		a.startCamera(true)
 	}

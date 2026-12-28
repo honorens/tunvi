@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "Korumalı depolama kullanılamıyor. Sunucularınız kaydedilmeyecek.",
   "Open Tunvi": "Tunvi’yi aç",
   "Quit Tunvi": "Tunvi’den çık",
-  "No servers yet": "Henüz sunucu yok"
+  "No servers yet": "Henüz sunucu yok",
+  "Choose a file": "Dosya seç",
+  "Listen for a connection": "Bir bağlantıyı dinle",
+  "Stop listening": "Dinlemeyi durdur",
+  "Listening… Play the sound on another device.": "Dinleniyor… Sesi başka bir cihazda çalın.",
+  "Tap to allow microphone": "Mikrofona izin vermek için dokunun",
+  "Microphone unavailable. Try again.": "Mikrofon kullanılamıyor. Yeniden deneyin.",
+  "No Tunvi connection was found.": "Tunvi bağlantısı bulunamadı.",
+  "Copy invitation link": "Davet bağlantısını kopyala",
+  "Play connection sound": "Bağlantı sesini çal",
+  "Stop sound": "Sesi durdur",
+  "Save connection sound": "Bağlantı sesini kaydet",
+  "Could not play the sound.": "Ses çalınamadı.",
+  "Could not save the sound.": "Ses kaydedilemedi.",
+  "Share only with someone you trust.": "Yalnızca güvendiğiniz kişilerle paylaşın."
 }

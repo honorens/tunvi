@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "Chroniony magazyn jest niedostępny. Serwery nie zostaną zapisane.",
   "Open Tunvi": "Otwórz Tunvi",
   "Quit Tunvi": "Zakończ Tunvi",
-  "No servers yet": "Brak serwerów"
+  "No servers yet": "Brak serwerów",
+  "Choose a file": "Wybierz plik",
+  "Listen for a connection": "Nasłuchuj połączenia",
+  "Stop listening": "Zatrzymaj nasłuchiwanie",
+  "Listening… Play the sound on another device.": "Nasłuchiwanie… Odtwórz dźwięk na innym urządzeniu.",
+  "Tap to allow microphone": "Dotknij, aby zezwolić na mikrofon",
+  "Microphone unavailable. Try again.": "Mikrofon jest niedostępny. Spróbuj ponownie.",
+  "No Tunvi connection was found.": "Nie znaleziono połączenia Tunvi.",
+  "Copy invitation link": "Kopiuj link zaproszenia",
+  "Play connection sound": "Odtwórz dźwięk połączenia",
+  "Stop sound": "Zatrzymaj dźwięk",
+  "Save connection sound": "Zapisz dźwięk połączenia",
+  "Could not play the sound.": "Nie udało się odtworzyć dźwięku.",
+  "Could not save the sound.": "Nie udało się zapisać dźwięku.",
+  "Share only with someone you trust.": "Udostępniaj tylko osobom, którym ufasz."
 }

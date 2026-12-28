@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "التخزين المحمي غير متاح. لن يتم حفظ خوادمك.",
   "Open Tunvi": "فتح Tunvi",
   "Quit Tunvi": "إنهاء Tunvi",
-  "No servers yet": "لا توجد خوادم بعد"
+  "No servers yet": "لا توجد خوادم بعد",
+  "Choose a file": "اختيار ملف",
+  "Listen for a connection": "الاستماع لاتصال",
+  "Stop listening": "إيقاف الاستماع",
+  "Listening… Play the sound on another device.": "جارٍ الاستماع… شغّل الصوت على جهاز آخر.",
+  "Tap to allow microphone": "اضغط للسماح باستخدام الميكروفون",
+  "Microphone unavailable. Try again.": "الميكروفون غير متاح. حاول مرة أخرى.",
+  "No Tunvi connection was found.": "لم يتم العثور على اتصال Tunvi.",
+  "Copy invitation link": "نسخ رابط الدعوة",
+  "Play connection sound": "تشغيل صوت الاتصال",
+  "Stop sound": "إيقاف الصوت",
+  "Save connection sound": "حفظ صوت الاتصال",
+  "Could not play the sound.": "تعذّر تشغيل الصوت.",
+  "Could not save the sound.": "تعذّر حفظ الصوت.",
+  "Share only with someone you trust.": "شارك مع شخص تثق به فقط."
 }

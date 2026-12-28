@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "พื้นที่จัดเก็บที่ได้รับการป้องกันไม่พร้อมใช้งาน เซิร์ฟเวอร์จะไม่ถูกบันทึก",
   "Open Tunvi": "เปิด Tunvi",
   "Quit Tunvi": "ออกจาก Tunvi",
-  "No servers yet": "ยังไม่มีเซิร์ฟเวอร์"
+  "No servers yet": "ยังไม่มีเซิร์ฟเวอร์",
+  "Choose a file": "เลือกไฟล์",
+  "Listen for a connection": "รอฟังการเชื่อมต่อ",
+  "Stop listening": "หยุดรอฟัง",
+  "Listening… Play the sound on another device.": "กำลังรอฟัง… เล่นเสียงบนอุปกรณ์อีกเครื่อง",
+  "Tap to allow microphone": "แตะเพื่ออนุญาตไมโครโฟน",
+  "Microphone unavailable. Try again.": "ใช้ไมโครโฟนไม่ได้ ลองอีกครั้ง",
+  "No Tunvi connection was found.": "ไม่พบการเชื่อมต่อ Tunvi",
+  "Copy invitation link": "คัดลอกลิงก์คำเชิญ",
+  "Play connection sound": "เล่นเสียงการเชื่อมต่อ",
+  "Stop sound": "หยุดเสียง",
+  "Save connection sound": "บันทึกเสียงการเชื่อมต่อ",
+  "Could not play the sound.": "เล่นเสียงไม่ได้",
+  "Could not save the sound.": "บันทึกเสียงไม่ได้",
+  "Share only with someone you trust.": "แชร์กับคนที่คุณไว้ใจเท่านั้น"
 }

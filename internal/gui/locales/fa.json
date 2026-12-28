@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "فضای ذخیره‌سازی محافظت‌شده در دسترس نیست. سرورها ذخیره نمی‌شوند.",
   "Open Tunvi": "باز کردن Tunvi",
   "Quit Tunvi": "خروج از Tunvi",
-  "No servers yet": "هنوز سروری نیست"
+  "No servers yet": "هنوز سروری نیست",
+  "Choose a file": "انتخاب فایل",
+  "Listen for a connection": "گوش‌دادن برای اتصال",
+  "Stop listening": "توقف گوش‌دادن",
+  "Listening… Play the sound on another device.": "در حال گوش‌دادن… صدا را در دستگاه دیگری پخش کنید.",
+  "Tap to allow microphone": "برای اجازهٔ میکروفون ضربه بزنید",
+  "Microphone unavailable. Try again.": "میکروفون در دسترس نیست. دوباره تلاش کنید.",
+  "No Tunvi connection was found.": "اتصال Tunvi پیدا نشد.",
+  "Copy invitation link": "کپی پیوند دعوت",
+  "Play connection sound": "پخش صدای اتصال",
+  "Stop sound": "توقف صدا",
+  "Save connection sound": "ذخیرهٔ صدای اتصال",
+  "Could not play the sound.": "پخش صدا ممکن نیست.",
+  "Could not save the sound.": "ذخیرهٔ صدا ممکن نیست.",
+  "Share only with someone you trust.": "فقط با کسی که به او اعتماد دارید به اشتراک بگذارید."
 }

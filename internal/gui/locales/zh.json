@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "受保护的存储不可用，服务器将无法保存。",
   "Open Tunvi": "打开 Tunvi",
   "Quit Tunvi": "退出 Tunvi",
-  "No servers yet": "暂无服务器"
+  "No servers yet": "暂无服务器",
+  "Choose a file": "选择文件",
+  "Listen for a connection": "监听连接",
+  "Stop listening": "停止监听",
+  "Listening… Play the sound on another device.": "正在监听…请在另一台设备上播放声音。",
+  "Tap to allow microphone": "点按以允许使用麦克风",
+  "Microphone unavailable. Try again.": "麦克风不可用。请重试。",
+  "No Tunvi connection was found.": "未找到 Tunvi 连接。",
+  "Copy invitation link": "复制邀请链接",
+  "Play connection sound": "播放连接提示音",
+  "Stop sound": "停止声音",
+  "Save connection sound": "保存连接提示音",
+  "Could not play the sound.": "无法播放声音。",
+  "Could not save the sound.": "无法保存声音。",
+  "Share only with someone you trust.": "仅与您信任的人分享。"
 }

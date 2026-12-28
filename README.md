@@ -10,9 +10,9 @@
 
 ## How it works
 
-**Someone sent you a QR code?** Tap the large QR symbol in Tunvi. Scan the code, choose
-a saved image at the bottom left, or paste a server link at the bottom right. Importing
-does not connect you. Press the power symbol to connect and approve the VPN prompt.
+**Someone sent you an invitation?** Open the link in your chat and choose **Open in Tunvi**.
+For a QR code, a file, or sound from another device, start from the large QR symbol in Tunvi.
+Importing does not connect you. Press the power symbol to connect and approve the VPN prompt.
 On portable builds, [use a compatible VPN app](docs/clients.md).
 
 **Setting up your own server?** Open the server stack at the top left, then choose the
@@ -85,7 +85,7 @@ curl -fsSL https://github.com/honorens/tunvi/releases/latest/download/install.sh
 | **macOS** (M1 and newer) | v2rayN | [Download](https://github.com/2dust/v2rayN/releases/latest/download/v2rayN-macos-arm64.dmg) |
 | **Linux** | v2rayN | [Download](https://github.com/2dust/v2rayN/releases/latest/download/v2rayN-linux-64.deb) |
 
-Open it, scan the QR code or paste the link, press connect. Step by step: [docs/clients.md](docs/clients.md).
+Open an invitation or import the QR code, then press connect. Step by step: [docs/clients.md](docs/clients.md).
 
 > [!IMPORTANT]
 > The link is the key to your server. Share it only privately.

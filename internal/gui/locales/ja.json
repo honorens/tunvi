@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "保護されたストレージを利用できません。サーバーは保存されません。",
   "Open Tunvi": "Tunvi を開く",
   "Quit Tunvi": "Tunvi を終了",
-  "No servers yet": "サーバーはまだありません"
+  "No servers yet": "サーバーはまだありません",
+  "Choose a file": "ファイルを選択",
+  "Listen for a connection": "接続を待ち受ける",
+  "Stop listening": "待ち受けを停止",
+  "Listening… Play the sound on another device.": "待ち受け中…別の端末で音を再生してください。",
+  "Tap to allow microphone": "タップしてマイクを許可",
+  "Microphone unavailable. Try again.": "マイクを利用できません。もう一度お試しください。",
+  "No Tunvi connection was found.": "Tunvi の接続が見つかりませんでした。",
+  "Copy invitation link": "招待リンクをコピー",
+  "Play connection sound": "接続音を再生",
+  "Stop sound": "音を停止",
+  "Save connection sound": "接続音を保存",
+  "Could not play the sound.": "音を再生できませんでした。",
+  "Could not save the sound.": "音を保存できませんでした。",
+  "Share only with someone you trust.": "信頼できる相手にだけ共有してください。"
 }

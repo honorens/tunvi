@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "보호된 저장소를 사용할 수 없습니다. 서버가 저장되지 않습니다.",
   "Open Tunvi": "Tunvi 열기",
   "Quit Tunvi": "Tunvi 종료",
-  "No servers yet": "아직 서버가 없습니다"
+  "No servers yet": "아직 서버가 없습니다",
+  "Choose a file": "파일 선택",
+  "Listen for a connection": "연결 대기",
+  "Stop listening": "대기 중지",
+  "Listening… Play the sound on another device.": "대기 중… 다른 기기에서 소리를 재생하세요.",
+  "Tap to allow microphone": "탭하여 마이크 허용",
+  "Microphone unavailable. Try again.": "마이크를 사용할 수 없습니다. 다시 시도하세요.",
+  "No Tunvi connection was found.": "Tunvi 연결을 찾지 못했습니다.",
+  "Copy invitation link": "초대 링크 복사",
+  "Play connection sound": "연결 소리 재생",
+  "Stop sound": "소리 중지",
+  "Save connection sound": "연결 소리 저장",
+  "Could not play the sound.": "소리를 재생하지 못했습니다.",
+  "Could not save the sound.": "소리를 저장하지 못했습니다.",
+  "Share only with someone you trust.": "신뢰하는 사람과만 공유하세요."
 }

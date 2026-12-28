@@ -16,6 +16,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -34,11 +36,12 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Java entry points used by the Gio Android driver. Commands return vpn.Code. */
 public final class AndroidHost {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    // A provider can ignore cancellation during a read. Permit another
-    // import without allowing an unresponsive provider to grow a work queue.
+    // A provider can ignore cancellation. Permit another operation without
+    // allowing an unresponsive provider to grow a work queue.
     private static final ThreadPoolExecutor FILES =
             new ThreadPoolExecutor(0, 2, 30, TimeUnit.SECONDS, new SynchronousQueue<>());
-    private static final AtomicReference<PendingImport> IMPORT = new AtomicReference<>();
+    private static final AtomicReference<PendingDocument> DOCUMENT = new AtomicReference<>();
+    private static final byte[] CANCELED = {0}, DOCUMENT_FAILED = {'!'}, SAVED = {1};
     private static final int NOTIFICATION = 21001;
     private static int consentCode = 21003, importCode = 10001;
     private static volatile Application context;
@@ -60,11 +63,12 @@ public final class AndroidHost {
     public static void detach(Activity host) {
         if (host != activity.get()) return;
         CameraPreview.detached(host);
+        InviteAudio.detached(host);
         if (consent != null) VpnControl.request(context, VpnControl.ABANDON, consent.token);
         consent = null;
-        PendingImport input = IMPORT.get();
-        if (input != null && input.owner.get() == host && input.result == null) {
-            completeImport(input, "");
+        PendingDocument document = DOCUMENT.get();
+        if (document != null && document.owner.get() == host && document.result == null) {
+            completeDocument(document, CANCELED);
         }
         visible = false;
         activity.clear();
@@ -74,6 +78,7 @@ public final class AndroidHost {
         if (host != activity.get()) return;
         visible = true;
         CameraPreview.resumed(host);
+        InviteAudio.resumed(host);
         submitApprovedConsent();
     }
 
@@ -81,11 +86,61 @@ public final class AndroidHost {
         if (host == activity.get()) {
             visible = false;
             CameraPreview.paused();
+            InviteAudio.paused();
         }
     }
 
     public static void permissionsResult(Activity host, int request) {
-        if (host == activity.get()) CameraPreview.permissionsResult(host, request);
+        if (host != activity.get()) return;
+        CameraPreview.permissionsResult(host, request);
+        InviteAudio.permissionsResult(host, request);
+    }
+
+    public static void receiveInvite(Activity host, Intent intent) {
+        if (host != activity.get() || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        String url = intent.getDataString();
+        // Validate the complete URL in Go; bound memory and forward the exact bytes.
+        if (url != null && url.length() <= 8192 && url.startsWith("tunvi://open/#")) {
+            dispatchInvite(url);
+        }
+    }
+
+    private static native void dispatchInvite(String url);
+
+    static Activity foregroundActivity() {
+        return visible ? activity.get() : null;
+    }
+
+    public static InviteAudio.Capture startListening(int sampleRate) {
+        var capture = new InviteAudio.Capture();
+        MAIN.post(() -> InviteAudio.listen(activity.get(), capture, sampleRate));
+        return capture;
+    }
+
+    public static byte[] takeAudio(InviteAudio.Capture capture) {
+        return capture.take();
+    }
+
+    public static int stopListening(InviteAudio.Capture capture) {
+        capture.canceled = true;
+        MAIN.post(() -> InviteAudio.stop(capture));
+        return OK;
+    }
+
+    public static InviteAudio.Playback startPlayback(byte[] wave) {
+        var playback = new InviteAudio.Playback();
+        MAIN.post(() -> InviteAudio.play(playback, wave));
+        return playback;
+    }
+
+    public static int playbackStatus(InviteAudio.Playback playback) {
+        return playback.status;
+    }
+
+    public static int stopPlayback(InviteAudio.Playback playback) {
+        playback.canceled = true;
+        MAIN.post(() -> InviteAudio.stop(playback));
+        return OK;
     }
 
     public static CameraPreview.Stream startCamera(int request) {
@@ -171,29 +226,52 @@ public final class AndroidHost {
                 VpnControl.request(context, VpnControl.ABANDON, pending.token);
             }
         } else {
-            PendingImport input = IMPORT.get();
-            if (input == null || input.owner.get() != sender || request != input.requestCode ||
-                    input.returned || input.result != null) return;
-            input.returned = true;
+            PendingDocument pendingDocument = DOCUMENT.get();
+            if (pendingDocument == null || pendingDocument.owner.get() != sender ||
+                    request != pendingDocument.requestCode || pendingDocument.returned ||
+                    pendingDocument.result != null) return;
+            pendingDocument.returned = true;
             if (result != Activity.RESULT_OK) {
-                completeImport(input, "");
+                completeDocument(pendingDocument, CANCELED);
                 return;
             }
             Uri document = data == null ? null : data.getData();
             if (document == null || !"content".equals(document.getScheme())) {
-                completeImport(input, ProfileImport.FAILED);
+                completeDocument(pendingDocument, DOCUMENT_FAILED);
                 return;
             }
             Context ctx = context;
+            byte[] wave = pendingDocument.wave;
+            pendingDocument.wave = null;
             try {
-                input.work = FILES.submit(() -> {
-                    String candidate = ProfileImport.document(ctx, document, input.cancellation);
-                    MAIN.post(() -> completeImport(input, candidate));
+                pendingDocument.work = FILES.submit(() -> {
+                    byte[] contents = wave == null
+                            ? ProfileImport.document(ctx, document, pendingDocument.cancellation)
+                            : writeWave(ctx, document, pendingDocument.cancellation, wave);
+                    MAIN.post(() -> completeDocument(pendingDocument,
+                            contents == null ? DOCUMENT_FAILED : contents));
                 });
             } catch (RejectedExecutionException ignored) {
-                completeImport(input, ProfileImport.FAILED);
+                completeDocument(pendingDocument, DOCUMENT_FAILED);
             }
         }
+    }
+
+    private static byte[] writeWave(Context ctx, Uri document, CancellationSignal cancellation, byte[] wave) {
+        try (var asset = ctx.getContentResolver().openAssetFileDescriptor(document, "wt", cancellation)) {
+            if (asset == null) return DOCUMENT_FAILED;
+            try (OutputStream output = asset.createOutputStream()) {
+                for (int offset = 0; offset < wave.length;) {
+                    cancellation.throwIfCanceled();
+                    int length = Math.min(8192, wave.length - offset);
+                    output.write(wave, offset, length);
+                    offset += length;
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            return DOCUMENT_FAILED;
+        }
+        return SAVED;
     }
 
     private static void submitApprovedConsent() {
@@ -247,40 +325,55 @@ public final class AndroidHost {
 
     /** Opens the system photo/document picker. Returns a request ID or negative vpn.Code. */
     public static int importFile() {
+        return pickDocument(null);
+    }
+
+    public static int saveWave(byte[] wave) {
+        if (wave == null || wave.length == 0 || wave.length > ProfileImport.FILE_LIMIT) return -UNAVAILABLE;
+        return pickDocument(wave);
+    }
+
+    private static int pickDocument(byte[] wave) {
         return onMain(() -> {
             Activity owner = activity.get();
             if (owner == null || !visible || owner.isFinishing()) return -UNAVAILABLE;
-            if (IMPORT.get() != null) return -BUSY;
+            if (DOCUMENT.get() != null) return -BUSY;
             if (importCode == 20000) importCode = 10001;
             int request = importCode++;
-            PendingImport input = new PendingImport(owner, request);
+            PendingDocument document = new PendingDocument(owner, request, wave);
             try {
-                Intent launch = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "image/*"});
-                IMPORT.set(input);
+                Intent launch = wave == null
+                        ? new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "text/*",
+                                        "audio/*", "application/octet-stream"})
+                        : new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/wav")
+                                .putExtra(Intent.EXTRA_TITLE, "tunvi-invite.wav");
+                launch.addCategory(Intent.CATEGORY_OPENABLE);
+                DOCUMENT.set(document);
                 owner.startActivityForResult(launch, request);
                 return request;
             } catch (RuntimeException ignored) {
-                IMPORT.compareAndSet(input, null);
-                discardImport(input);
+                DOCUMENT.compareAndSet(document, null);
+                discardDocument(document);
                 return -UNSUPPORTED;
             }
         }, -UNAVAILABLE);
     }
 
-    private static void completeImport(PendingImport input, String result) {
-        if (IMPORT.get() != input || input.result != null) return;
-        discardImport(input);
-        input.result = result.getBytes(StandardCharsets.UTF_8);
+    private static void completeDocument(PendingDocument document, byte[] result) {
+        if (DOCUMENT.get() != document || document.result != null) return;
+        discardDocument(document);
+        document.result = result;
     }
 
-    private static void discardImport(PendingImport input) {
+    private static void discardDocument(PendingDocument document) {
+        document.wave = null;
         try {
-            input.cancellation.cancel();
+            document.cancellation.cancel();
         } catch (RuntimeException ignored) {
             // An external provider must not prevent import cleanup.
         }
-        if (input.work != null) input.work.cancel(true);
+        if (document.work != null) document.work.cancel(true);
     }
 
     private static void finishActivity(Activity owner, int request) {
@@ -299,20 +392,20 @@ public final class AndroidHost {
         }
     }
 
-    /** Null: no result. Empty: canceled. "!": import failed. Otherwise: unvalidated UTF-8 link. */
-    public static byte[] takeImportedProfile(int request) {
-        PendingImport input = IMPORT.get();
-        if (input == null || input.requestCode != request) return null;
-        byte[] result = input.result;
-        return result != null && IMPORT.compareAndSet(input, null) ? result : null;
+    /** Null: pending. A single zero: canceled. "!": failed. Otherwise: document data or save acknowledgement. */
+    public static byte[] takeDocument(int request) {
+        PendingDocument document = DOCUMENT.get();
+        if (document == null || document.requestCode != request) return null;
+        byte[] result = document.result;
+        return result != null && DOCUMENT.compareAndSet(document, null) ? result : null;
     }
 
-    public static int cancelImport(int request) {
-        PendingImport pending = IMPORT.get();
+    public static int cancelDocument(int request) {
+        PendingDocument pending = DOCUMENT.get();
         if (pending == null || pending.requestCode != request) return OK;
         MAIN.post(() -> {
-            if (!IMPORT.compareAndSet(pending, null)) return;
-            discardImport(pending);
+            if (!DOCUMENT.compareAndSet(pending, null)) return;
+            discardDocument(pending);
             Activity owner = pending.owner.get();
             if (owner != null && !pending.returned && !owner.isFinishing()) {
                 finishActivity(owner, request);
@@ -365,17 +458,19 @@ public final class AndroidHost {
         }
     }
 
-    private static final class PendingImport {
+    private static final class PendingDocument {
         final WeakReference<Activity> owner;
         final int requestCode;
         final CancellationSignal cancellation = new CancellationSignal();
         Future<?> work;
+        byte[] wave;
         boolean returned;
         volatile byte[] result;
 
-        PendingImport(Activity owner, int requestCode) {
+        PendingDocument(Activity owner, int requestCode, byte[] wave) {
             this.owner = new WeakReference<>(owner);
             this.requestCode = requestCode;
+            this.wave = wave;
         }
     }
 }

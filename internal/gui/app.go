@@ -36,15 +36,18 @@ type Backend interface {
 
 // Options describe the device the app runs on.
 type Options struct {
-	Phone      bool               // no SSH keys on disk, and the VPN app is likely on this device
-	Clients    []clients.App      // VPN apps to offer
-	OpenURL    func(string) error // opens the browser or the app store; called from other goroutines
-	Invalidate func()             // asks for a new frame; called from other goroutines
-	Now        func() time.Time
-	VPN        *vpn.Session // nil on builds without a native tunnel
-	Vault      ServerVault
-	ScanFile   func(context.Context) (profile.Profile, error)
-	Camera     camera.Stream
+	Phone       bool               // no SSH keys on disk, and the VPN app is likely on this device
+	Clients     []clients.App      // VPN apps to offer
+	OpenURL     func(string) error // opens the browser or the app store; called from other goroutines
+	Invalidate  func()             // asks for a new frame; called from other goroutines
+	Now         func() time.Time
+	VPN         *vpn.Session // nil on builds without a native tunnel
+	Vault       ServerVault
+	ScanFile    func(context.Context) (profile.Profile, error)
+	Camera      camera.Stream
+	ListenAudio func(context.Context) (profile.Profile, error)
+	PlayAudio   func(context.Context, []byte) error
+	SaveAudio   func(context.Context, []byte) error
 	// ReadClipboard replaces the clipboard of Gio where that is not usable.
 	ReadClipboard func(context.Context) (string, error)
 	// Optional single-shot capture for hosts without a live stream.
@@ -95,6 +98,7 @@ type App struct {
 	sheet   sheet
 	dial    dial
 	scanner scanner
+	export  shareAudio
 	updates chan func()
 	prefs   preferences
 	lang    string
@@ -197,6 +201,9 @@ func (a *App) show(s screen) {
 		if a.screen == screenImport {
 			a.clearImport()
 		}
+		if a.screen == screenDone || a.screen == screenExternal {
+			a.clearShare()
+		}
 		for _, f := range []*field{&a.server, &a.password, &a.domain, &a.user, &a.key} {
 			f.pasteTag = nil
 		}
@@ -215,6 +222,7 @@ func (a *App) Close() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.clearImport()
+	a.clearShare()
 	if a.cancel != nil {
 		a.cancel()
 	}
@@ -522,6 +530,7 @@ func (a *App) update(gtx layout.Context) {
 		}
 	}
 	if a.screen == screenDone || a.screen == screenExternal {
+		a.updateShare(gtx)
 		for i := range a.clients {
 			if a.clients[i].Clicked(gtx) {
 				a.open(a.opts.Clients[i].URL)

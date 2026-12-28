@@ -178,9 +178,10 @@ func TestPrimaryActionsFitCompactPhone(t *testing.T) {
 		{screenServers, []string{"Close", "Import QR code", "Set up my server"}},
 		{screenForm, []string{"Back", "Close", "Import QR code", "Paste into Domain (optional)", "Set up my server", "More options"}},
 		{screenOptions, []string{"Back", "Close", "Paste into User name", "Paste into SSH key (optional)", "VPN settings"}},
-		{screenImport, []string{"Close", "Paste a link", "Scan with camera", "Choose QR photo"}},
+		{screenImport, []string{"Close", "Paste a link", "Scan with camera", "Choose a file", "Listen for a connection"}},
 	} {
 		h.opts.ScanFile, h.opts.ScanCamera = cancelScan, cancelScan
+		h.opts.ListenAudio = cancelScan
 		h.show(tt.screen)
 		if tt.screen == screenImport {
 			h.openImport(screenWelcome)

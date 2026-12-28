@@ -130,5 +130,19 @@
   "Protected storage is unavailable. Your servers will not be saved.": "Penyimpanan terlindungi tidak tersedia. Server Anda tidak akan disimpan.",
   "Open Tunvi": "Buka Tunvi",
   "Quit Tunvi": "Keluar dari Tunvi",
-  "No servers yet": "Belum ada server"
+  "No servers yet": "Belum ada server",
+  "Choose a file": "Pilih file",
+  "Listen for a connection": "Dengarkan koneksi",
+  "Stop listening": "Berhenti mendengarkan",
+  "Listening… Play the sound on another device.": "Sedang mendengarkan… Putar suara di perangkat lain.",
+  "Tap to allow microphone": "Ketuk untuk mengizinkan mikrofon",
+  "Microphone unavailable. Try again.": "Mikrofon tidak tersedia. Coba lagi.",
+  "No Tunvi connection was found.": "Koneksi Tunvi tidak ditemukan.",
+  "Copy invitation link": "Salin tautan undangan",
+  "Play connection sound": "Putar suara koneksi",
+  "Stop sound": "Hentikan suara",
+  "Save connection sound": "Simpan suara koneksi",
+  "Could not play the sound.": "Suara tidak dapat diputar.",
+  "Could not save the sound.": "Suara tidak dapat disimpan.",
+  "Share only with someone you trust.": "Bagikan hanya dengan orang yang Anda percaya."
 }

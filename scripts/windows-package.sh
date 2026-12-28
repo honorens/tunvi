@@ -39,6 +39,7 @@ cp "$app" "$stage/Tunvi.exe"
 CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -ldflags '-s -w' \
   -o "$stage/tunvi-windows-service.exe" ./cmd/tunvi-windows-service
 cp windows/Manage-TunviPreview.ps1 "$stage/"
+cp windows/Open-Invites.md "$stage/"
 cp internal/vpn/windows/README.md "$stage/README.md"
 GOOS=windows GOARCH=$arch CGO_ENABLED=0 GOFLAGS="${GOFLAGS:+$GOFLAGS }-tags=tunvi_windows_preview" \
   bash scripts/vpn-notices.sh "$stage/licenses" ./cmd/tunvi-app ./cmd/tunvi-windows-service

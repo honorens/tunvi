@@ -1,15 +1,33 @@
 # Connect your devices
 
-## Someone sent you a code
+## Open an invitation
 
-1. Tap the large QR symbol. If you already have a profile, open the server stack at the
-   top left, then choose the QR symbol at the bottom.
-2. Frame a single code in the lens. If prompted, tap the lens again to request camera
-   access. You can also select a saved image at the bottom left or paste a server link
-   at the bottom right (Ctrl+V or ⌘V on desktop). Neither action needs camera access.
-3. Importing selects a server but does **not** connect. Review its name in the server
-   list. Press the power symbol to connect and approve the device's VPN prompt.
-   A green lock indicates a verified connection. Press power again to disconnect.
+Tap the invitation in your chat, then tap **Open in Tunvi**. If your chat's built-in
+browser won't open the app, use its **Open in browser** menu and try again.
+
+For other ways to import, tap the large QR symbol in Tunvi. If you already have
+a profile, open the server stack at the top left and select its QR button:
+
+- **QR code:** Point the camera at the code. If asked, tap the lens to allow the camera.
+- **File:** Tap the folder at the bottom left. Choose a saved QR image (PNG, JPEG or
+  WebP), a Tunvi recording (WAV), or a text file containing a single invitation or
+  raw server link. No camera or microphone is needed to open a file.
+- **Sound from a nearby device:** Tap the microphone at the bottom and allow access
+  if asked. Tunvi switches to the microphone if it cannot find a camera. Ask the sender
+  to press play in Tunvi. Keep their speaker near your microphone until the import
+  finishes. If it doesn't arrive, turn up the speaker a little and play it again.
+- **Copied link:** Tap the paste button at the bottom right (Ctrl+V or ⌘V on desktop).
+
+Review the server name in the server list, then press the power symbol to connect.
+Importing does **not** connect automatically. Approve the device's VPN prompt if asked.
+A green lock indicates a verified connection. Press power again to disconnect.
+
+## Share a connection
+
+Open the server stack, select the server, then tap its QR icon. Use the chain icon to
+copy an invitation for a private chat, the play icon to send sound to a nearby device,
+or the download icon to save the sound as a WAV file. Send the WAV as a **file**, not
+as a voice message: a messenger may change the sound when it compresses a voice message.
 
 Swipe right for servers or left for settings on touch devices. On desktop, use the
 top-left stack and top-right gear. In the server list, select a server to use it. While
@@ -45,7 +63,8 @@ The [native client notes](vpn-preview.md) explain the differences between packag
 ```
 
 > [!IMPORTANT]
-> The link **is** the key: anyone who has it can use the server. Send it only over a private channel.
+> The invitation, QR code, and sound all contain the server key. They do not expire
+> and anyone who receives a copy can use the server. Share only with someone you trust.
 > Lost a phone? Create a new link (**Replace the existing setup** in the app, or `-new-link`); every
 > device then needs the new one.
 

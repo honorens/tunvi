@@ -26,7 +26,9 @@ var (
 	cancelGlyph   = vectorGlyph(icons.NavigationClose)
 	prefsGlyph    = vectorGlyph(icons.ActionSettings)
 	cameraGlyph   = vectorGlyph(icons.ImagePhotoCamera)
-	imageGlyph    = vectorGlyph(icons.ImagePhotoLibrary)
+	fileGlyph     = vectorGlyph(icons.FileFolderOpen)
+	micGlyph      = vectorGlyph(icons.AVMic)
+	micOffGlyph   = vectorGlyph(icons.AVMicOff)
 	lockGlyph     = vectorGlyph(icons.ActionLockOutline)
 	lockedGlyph   = vectorGlyph(icons.ActionLock)
 	externalGlyph = vectorGlyph(icons.ActionOpenInNew)
@@ -53,6 +55,7 @@ const (
 	dialStop
 	dialRetry
 	dialSetup
+	dialListening
 )
 
 type action struct {
@@ -77,7 +80,13 @@ func (a *App) primaryAction() action {
 		case paused:
 			return action{dialUnavailable, &v.camera, cameraGlyph, "Scan with camera"}
 		case rejected:
-			return action{dialInvalid, &v.camera, alertGlyph, "No supported Tunvi QR code was imported."}
+			return action{dialInvalid, &v.camera, alertGlyph, "No Tunvi connection was found."}
+		case listening:
+			return action{dialListening, nil, micGlyph, "Listening… Play the sound on another device."}
+		case audioPermission:
+			return action{dialPermission, &v.audioRetry, micGlyph, "Tap to allow microphone"}
+		case noAudio:
+			return action{dialPermission, &v.audioRetry, micOffGlyph, "Microphone unavailable. Try again."}
 		case viewfinder:
 			return action{dialLens, nil, nil, "Point your camera at a QR code."}
 		default:
@@ -125,7 +134,7 @@ type dial struct {
 }
 
 func (m dialMode) spinning() bool {
-	return m == dialLoading || m == dialConnecting || m == dialDisconnecting || m == dialSetup
+	return m == dialLoading || m == dialConnecting || m == dialDisconnecting || m == dialSetup || m == dialListening
 }
 
 func (a *App) animate(gtx layout.Context, act action, sheet float32) {
@@ -157,7 +166,7 @@ func (a *App) animate(gtx layout.Context, act action, sheet float32) {
 		d.mode, d.changed = act.mode, gtx.Now
 	}
 	aperture, press := float32(0), float32(0)
-	if act.mode == dialLens || act.mode == dialPermission || act.mode == dialUnavailable {
+	if act.mode == dialLens || act.mode == dialPermission || act.mode == dialUnavailable || act.mode == dialListening {
 		aperture = 1
 	}
 	if act.click != nil && act.click.Pressed() && !a.screen.panel() {
@@ -220,6 +229,9 @@ func (a *App) dialSide(gtx layout.Context, size image.Point) int {
 	if a.screen == screenImport {
 		// Close sits on the longer axis; keep the viewfinder clear of it.
 		lens = min(lens, float32(max(size.X, size.Y)-2*(pad+button+gtx.Dp(8))))
+		if a.opts.ListenAudio != nil {
+			lens = min(lens, float32(size.Y-2*(pad+button+gtx.Dp(8))))
+		}
 		lens = max(lens, float32(short)*.4)
 	}
 	diameter += (lens - diameter) * a.dial.aperture
@@ -243,15 +255,23 @@ func (a *App) dashboard(gtx layout.Context, act action) layout.Dimensions {
 		a.cornerButton(gtx, image.Pt(pad, pad), button, &a.servers, "Servers", serverGlyph)
 		a.cornerButton(gtx, image.Pt(size.X-pad-button, pad), button, &a.settings, "Settings", prefsGlyph)
 	}
-	if a.screen == screenImport && !a.scanner.busy() {
+	if a.screen == screenImport {
 		bottom := size.Y - pad - button
-		if a.opts.ScanFile != nil {
-			a.cornerButton(gtx, image.Pt(pad, bottom), button, &a.vpn.file, "Choose QR photo", imageGlyph)
+		if !a.scanner.busy() {
+			if a.opts.ScanFile != nil {
+				a.cornerButton(gtx, image.Pt(pad, bottom), button, &a.vpn.file, "Choose a file", fileGlyph)
+			}
+			if a.opts.ListenAudio != nil {
+				name, glyph := "Listen for a connection", micGlyph
+				if a.scanner.audioMode() {
+					name, glyph = "Stop listening", micOffGlyph
+				}
+				a.cornerButton(gtx, image.Pt((size.X-button)/2, bottom), button, &a.vpn.microphone, name, glyph)
+			}
+			a.cornerButton(gtx, image.Pt(size.X-pad-button, bottom), button, &a.vpn.chooseLink, "Paste a link", pasteGlyph)
 		}
-		a.cornerButton(gtx, image.Pt(size.X-pad-button, bottom), button, &a.vpn.chooseLink, "Paste a link", pasteGlyph)
-		// Close stays within reach: at the bottom of a narrow window and at
-		// the right of a wide one, where it cannot cover the viewfinder.
-		closeAt := image.Pt((size.X-button)/2, bottom)
+		// On narrow screens the mic takes the old bottom-center spot.
+		closeAt := image.Pt((size.X-button)/2, pad)
 		if size.X > size.Y {
 			closeAt = image.Pt(size.X-pad-button, (size.Y-button)/2)
 		}
@@ -357,7 +377,7 @@ func (a *App) drawDial(gtx layout.Context, act action, side int) {
 		crop.Pop()
 		return
 	}
-	if act.mode == dialPermission {
+	if act.mode == dialPermission || act.mode == dialListening {
 		a.permissionPrompt(gtx, act, side, tint)
 		return
 	}

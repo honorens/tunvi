@@ -1,10 +1,11 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef enum {
     TunviServersLoad, TunviServersSave,
-    TunviProfileImportImage, TunviClipboardRead,
+    TunviProfileImport, TunviClipboardRead, TunviProfileExportAudio,
 } TunviProfileOp;
 
 typedef enum {
@@ -13,18 +14,15 @@ typedef enum {
     TunviProfileStorageError,
 } TunviProfileCode;
 
-typedef void (*TunviProfileCompletion)(uint64_t id, int32_t code, const char *text);
+typedef void (*TunviProfileCompletion)(uint64_t id, int32_t code, const void *bytes, size_t length);
 
 enum { TunviServersMaxBytes = 1024 * 1024 };
 
-// Copies the text to save before returning. Completion is asynchronous and
-// exactly once. The returned NUL-terminated UTF-8 text is borrowed only during
-// the callback: the server list, the text on the clipboard, NULL if there is none, or an
-// imported link.
-// Saving an empty text erases the list. Image imports never save a profile or
-// start the VPN.
-void TunviProfileRequest(uint64_t id, int32_t op, const char *text, TunviProfileCompletion completion);
+// Copies the input bytes before returning. Completion receives borrowed bytes:
+// the UTF-8 server list or clipboard text, the selected file, or no data.
+// Saving an empty server list erases the list. A selected file is not persisted.
+void TunviProfileRequest(uint64_t id, int32_t op, const void *bytes, size_t length, TunviProfileCompletion completion);
 
-// Dismisses the matching import picker and discards any in-flight image result.
+// Dismisses the matching document picker and discards any in-flight result.
 // Does not undo a Keychain operation already explicitly requested by the user.
 void TunviProfileCancel(uint64_t id);
