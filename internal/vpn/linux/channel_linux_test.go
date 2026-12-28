@@ -183,11 +183,7 @@ func TestRelayRejectsIPSocket(t *testing.T) {
 	if conn, err := TakeRelayStream(file); conn != nil || !errors.Is(err, errControlSocket) {
 		t.Fatalf("IP socket accepted: %v, %v", conn, err)
 	}
-	raw, err := file.SyscallConn()
-	if err == nil {
-		err = raw.Control(func(uintptr) { t.Error("descriptor is still open") })
-	}
-	if !errors.Is(err, os.ErrClosed) {
+	if _, err := file.Stat(); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("rejected descriptor not closed: %v", err)
 	}
 }

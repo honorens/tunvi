@@ -22,13 +22,9 @@ func TestTUNRejectsNonDevice(t *testing.T) {
 	if packets, name, err := TakeTUNPackets(f); packets != nil || name != "" || !errors.Is(err, errTUN) {
 		t.Fatalf("adopted a non-TUN file: %v, %q, %v", packets, name, err)
 	}
-	// SyscallConn can return an object for a closed os.File. Verify actual
-	// descriptor access instead of testing object construction.
-	raw, err := f.SyscallConn()
-	if err == nil {
-		err = raw.Control(func(uintptr) { t.Error("descriptor is still open") })
-	}
-	if !errors.Is(err, os.ErrClosed) {
+	// Stat accesses the descriptor through os.File, which (unlike the raw
+	// poller) exposes the public os.ErrClosed sentinel.
+	if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("rejected descriptor not closed: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,10 +27,11 @@ var errTUN = errors.New("invalid Linux VPN TUN descriptor")
 // making the privileged side depend on Xray. A read and write can run
 // concurrently. Close unblocks both and is safe to call repeatedly.
 type TUNPackets struct {
-	file *os.File
-	raw  syscall.RawConn
-	once sync.Once
-	err  error
+	file    *os.File
+	raw     syscall.RawConn
+	once    sync.Once
+	closing atomic.Bool
+	err     error
 }
 
 // OpenOwnedTUN creates one exclusively owned, nonpersistent, initially down
@@ -94,8 +96,9 @@ func TakeTUNPackets(file *os.File) (packets *TUNPackets, name string, err error)
 	if checkErr != nil {
 		return nil, "", checkErr
 	}
-	// Linux adds IFF_NOFILTER to TUNGETIFF for an unfiltered queue.
-	if req.Uint16()&^unix.IFF_NOFILTER != tunFlags || req.Name() == "" {
+	// IFF_NOFILTER aliases IFF_NO_PI on Linux. Masking it out would
+	// reject every valid queue, including the one we just created.
+	if req.Uint16() != tunFlags || req.Name() == "" {
 		return nil, "", errTUN
 	}
 	packets, err = newTUNPackets(file, raw)
@@ -154,7 +157,7 @@ func (t *TUNPackets) ReadPacket(packet []byte) (int, error) {
 		}
 	})
 	if err != nil {
-		return 0, err
+		return 0, t.pollError(err)
 	}
 	if readErr != nil {
 		return 0, readErr
@@ -182,7 +185,7 @@ func (t *TUNPackets) WritePacket(packet []byte) error {
 		}
 	})
 	if err != nil {
-		return err
+		return t.pollError(err)
 	}
 	if writeErr != nil {
 		return writeErr
@@ -193,7 +196,19 @@ func (t *TUNPackets) WritePacket(packet []byte) error {
 	return nil
 }
 
+// SyscallConn returns the poller's private error on shutdown, unlike
+// os.File.Read. Normalize only interrupted waits on our own closing queue.
+func (t *TUNPackets) pollError(err error) error {
+	if t.closing.Load() {
+		return os.ErrClosed
+	}
+	return err
+}
+
 func (t *TUNPackets) Close() error {
-	t.once.Do(func() { t.err = t.file.Close() })
+	t.once.Do(func() {
+		t.closing.Store(true)
+		t.err = t.file.Close()
+	})
 	return t.err
 }
