@@ -250,8 +250,9 @@ func (a *App) serverCard(gtx layout.Context, row *serverRow, connected bool) lay
 		func(gtx layout.Context) layout.Dimensions {
 			size := gtx.Constraints.Min
 			rounded(gtx, size, corner, fill)
-			if selected {
-				border(gtx, size, 1, corner-1, 1, ink)
+			focused := gtx.Focused(&row.choose)
+			if line := p.buttonOutline(ink, focused); line.A != 0 && (selected || !p.light && focused) {
+				border(gtx, size, 1, corner-1, 1, line)
 			}
 			return layout.Dimensions{Size: size}
 		},

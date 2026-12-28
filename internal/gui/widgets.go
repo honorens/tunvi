@@ -178,7 +178,10 @@ func (a *App) button(gtx layout.Context, item control, height int, round bool) l
 			radius = gtx.Metric.PxToDp(height / 2)
 		}
 		rounded(gtx, size, radius, fill)
-		border(gtx, size, 1, radius-1, 1, line)
+		focused := item.click != nil && gtx.Focused(item.click)
+		if line = p.buttonOutline(line, focused); line.A != 0 {
+			border(gtx, size, 1, radius-1, 1, line)
+		}
 		n := min(gtx.Dp(24), size.X/2, height/2)
 		if item.click != nil && !a.prefs.ReducedMotion {
 			// Compress on contact, then spring back even when the pointer

@@ -61,6 +61,18 @@ func colors(th *material.Theme) uiColors {
 	return darkColors
 }
 
+// Dark buttons use their fill for shape and interaction. Keep a separate,
+// visible outline for keyboard focus without outlining mouse hover.
+func (p uiColors) buttonOutline(lightLine color.NRGBA, focused bool) color.NRGBA {
+	if p.light {
+		return lightLine
+	}
+	if focused {
+		return p.accentInk
+	}
+	return color.NRGBA{}
+}
+
 func applyTheme(th *material.Theme, mode string) {
 	p := darkColors
 	if mode == themeLight {

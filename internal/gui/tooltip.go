@@ -26,26 +26,62 @@ type tooltip struct {
 	mouse   bool
 }
 
+// Use a separate hit target rather than Clickable.Hovered. A button can keep
+// its last hover state if it stops receiving events while a sheet covers it.
+// The tooltip target is registered only when that button is interactive.
+type tooltipTarget struct{ control *widget.Clickable }
+
 func (t *tooltip) hover(gtx layout.Context, click *widget.Clickable, name string) {
-	if !click.Hovered() {
-		return
+	target := tooltipTarget{click}
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	event.Op(gtx.Ops, target)
+	pass.Pop()
+
+	for {
+		e, ok := gtx.Event(pointer.Filter{
+			Target: target, Kinds: pointer.Enter | pointer.Move | pointer.Leave | pointer.Press | pointer.Cancel,
+		})
+		if !ok {
+			break
+		}
+		p := e.(pointer.Event)
+		switch p.Kind {
+		case pointer.Enter, pointer.Move:
+			if p.Source == pointer.Mouse && t.over != click {
+				t.over, t.since, t.pressed, t.seen = click, gtx.Now, false, false
+			}
+		case pointer.Leave, pointer.Cancel:
+			if t.over == click {
+				t.clear()
+			}
+		case pointer.Press:
+			if t.over == click {
+				t.pressed = true
+			}
+		}
 	}
-	if t.over != click {
-		t.over, t.since, t.pressed = click, gtx.Now, false
+	if t.over == click {
+		t.name, t.seen = name, true
 	}
-	t.pressed = t.pressed || click.Pressed()
-	t.name, t.seen = name, true
+}
+
+func (t *tooltip) clear() {
+	t.over, t.name, t.seen, t.pressed = nil, "", false, false
 }
 
 func (t *tooltip) update(gtx layout.Context) {
 	t.seen = false
 	for {
-		e, ok := gtx.Event(pointer.Filter{Target: t, Kinds: pointer.Move | pointer.Enter | pointer.Press})
+		e, ok := gtx.Event(pointer.Filter{Target: t, Kinds: pointer.Move | pointer.Enter | pointer.Press | pointer.Leave | pointer.Cancel})
 		if !ok {
 			return
 		}
-		if e, ok := e.(pointer.Event); ok {
-			t.cursor, t.mouse = e.Position.Round(), e.Source == pointer.Mouse
+		p := e.(pointer.Event)
+		if p.Kind == pointer.Leave || p.Kind == pointer.Cancel {
+			t.mouse = false
+			t.clear()
+		} else {
+			t.cursor, t.mouse = p.Position.Round(), p.Source == pointer.Mouse
 		}
 	}
 }
@@ -63,7 +99,7 @@ func (a *App) drawTooltip(gtx layout.Context) {
 	event.Op(gtx.Ops, t)
 	pass.Pop()
 	if !t.seen {
-		t.over = nil
+		t.clear()
 		return
 	}
 	if !t.mouse || t.pressed || t.name == "" {

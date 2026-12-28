@@ -347,8 +347,14 @@ func (a *App) drawDial(gtx layout.Context, act action, side int) {
 	lit := act.mode == dialQR || act.mode == dialPower || act.mode == dialExternal || act.mode == dialConnected
 	look := dialLook{side: side, tint: d.tint, lit: lit, open: act.mode.spinning()}
 	if act.click != nil && a.active(gtx, act.click) {
-		look.tint = mix(look.tint, white, .22)
-		ring(gtx, f32.Pt(scale*.528, scale*.528), .009*scale, p.ink)
+		amount := float32(.14)
+		if p.light {
+			amount = .22
+		}
+		look.tint = mix(look.tint, white, amount)
+		if line := p.buttonOutline(p.ink, gtx.Focused(act.click)); line.A != 0 {
+			ring(gtx, f32.Pt(scale*.528, scale*.528), .009*scale, line)
+		}
 	}
 	if wave := a.wave(act); wave < 1 {
 		reach := scale * 2 * waveReach
