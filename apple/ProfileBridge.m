@@ -372,7 +372,11 @@ void TunviProfileRequest(uint64_t requestID, int32_t op, const char *text, Tunvi
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (op != TunviProfileImportImage) {
+            if (op == TunviClipboardRead) {
+                // The string is nil without text, and if the person refuses the paste.
+                NSString *copied = UIPasteboard.generalPasteboard.string;
+                Reply(completion, requestID, TunviProfileOK, copied.length <= TunviServersMaxBytes ? copied : nil);
+            } else if (op != TunviProfileImportImage) {
                 Reply(completion, requestID, TunviProfileUnavailable, nil);
             } else if (ActivePicker != nil) {
                 Reply(completion, requestID, TunviProfileBusy, nil);

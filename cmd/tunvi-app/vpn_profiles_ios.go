@@ -36,6 +36,7 @@ func configureVPN(opts *gui.Options) {
 	opts.Vault = appleServerVault{}
 	opts.ScanFile = scanAppleFile
 	opts.Camera = liveCamera
+	opts.ReadClipboard = readAppleClipboard
 }
 
 type appleProfileReply struct {
@@ -65,9 +66,15 @@ func scanAppleFile(ctx context.Context) (profile.Profile, error) {
 	return profile.Parse(link)
 }
 
+// readAppleClipboard replaces the reader of Gio, which crashes on iOS when the
+// clipboard has no text or the person does not allow the paste.
+func readAppleClipboard(ctx context.Context) (string, error) {
+	return iosProfileRequest(ctx, C.TunviClipboardRead, "")
+}
+
 func iosProfileRequest(ctx context.Context, op C.int32_t, text string) (string, error) {
 	limit := 10 * time.Second
-	if op == C.TunviProfileImportImage {
+	if op == C.TunviProfileImportImage || op == C.TunviClipboardRead { // waits for a person
 		limit = 2 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"gioui.org/io/clipboard"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/io/transfer"
@@ -27,9 +29,18 @@ const clipboardText = "application/text"
 // clipboard response cannot populate a field after navigating away.
 type pasteRequest byte // A zero-size allocation would not guarantee unique pointers.
 
-func (f *field) updateInput(gtx layout.Context) (submitted bool) {
+func (a *App) updateInput(gtx layout.Context, f *field) (submitted bool) {
+	paste := f.paste.Clicked(gtx)
+	if a.opts.ReadClipboard != nil {
+		// The editor would ask Gio for the clipboard.
+		if e, ok := gtx.Event(key.Filter{Focus: &f.Editor, Name: "V", Required: key.ModShortcut}); ok {
+			if k, ok := e.(key.Event); ok && k.State == key.Press {
+				paste = true
+			}
+		}
+	}
 	for {
-		e, ok := f.Editor.Update(gtx)
+		e, ok := f.Update(gtx)
 		if !ok {
 			break
 		}
@@ -48,11 +59,34 @@ func (f *field) updateInput(gtx layout.Context) (submitted bool) {
 			}
 		}
 	}
-	if f.paste.Clicked(gtx) {
-		f.pasteTag = new(pasteRequest)
-		gtx.Execute(clipboard.ReadCmd{Tag: f.pasteTag})
+	if paste {
+		tag := new(pasteRequest)
+		f.pasteTag = tag
+		a.readClipboard(gtx, tag, func(text string) {
+			if f.pasteTag == tag {
+				f.pasteTag = nil
+				f.applyPaste(io.NopCloser(strings.NewReader(text)))
+			}
+		})
 	}
 	return submitted
+}
+
+// readClipboard sends the text to tag as a transfer event or, on hosts with
+// their own reader, to receive.
+func (a *App) readClipboard(gtx layout.Context, tag *pasteRequest, receive func(string)) {
+	read := a.opts.ReadClipboard
+	if read == nil {
+		gtx.Execute(clipboard.ReadCmd{Tag: tag})
+		return
+	}
+	go func() {
+		text, err := read(context.Background())
+		if err != nil {
+			text = "" // the same as an empty clipboard
+		}
+		a.post(context.Background(), independentJob, func() { receive(text) })
+	}()
 }
 
 func (f *field) applyPaste(r io.ReadCloser) {
@@ -107,7 +141,7 @@ func (a *App) iconButton(gtx layout.Context, click *widget.Clickable, descriptio
 		} else {
 			ink = alpha(p.muted, 0x60)
 		}
-		if click.Hovered() || click.Pressed() || gtx.Focused(click) {
+		if a.active(gtx, click) {
 			ink = p.accentInk
 			inset := gtx.Dp(5)
 			offset := op.Offset(image.Pt(inset, inset)).Push(gtx.Ops)

@@ -13,6 +13,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -58,8 +59,7 @@ func (s *sheet) advance(now time.Time, reduced bool) float32 {
 }
 
 func (a *App) swipeEnabled() bool {
-	return a.opts.Phone && (a.screen == screenWelcome || a.screen == screenImport && !a.scanner.busy() ||
-		a.screen == screenServers || a.screen == screenPreferences)
+	return a.opts.Phone && (a.screen == screenWelcome || a.screen.panel() || a.screen == screenImport && !a.scanner.busy())
 }
 
 func (a *App) registerSwipe(gtx layout.Context) {
@@ -71,8 +71,16 @@ func (a *App) registerSwipe(gtx layout.Context) {
 	}
 }
 
+// On phones a panel is an island: it keeps clear of the screen edges, whose
+// corners are round in a different way on every model.
+const (
+	islandMargin = unit.Dp(8)
+	islandCorner = unit.Dp(32)
+)
+
+// drawerWidth is how far a panel travels, including its outer margin.
 func drawerWidth(gtx layout.Context) int {
-	return min(gtx.Dp(384), max(1, gtx.Constraints.Max.X-gtx.Dp(48)))
+	return min(gtx.Dp(392), max(1, gtx.Constraints.Max.X-gtx.Dp(40)))
 }
 
 func (a *App) updateSheet(gtx layout.Context) {
@@ -102,12 +110,12 @@ func (a *App) updateSheet(gtx layout.Context) {
 				dx, dy := e.Position.X-g.origin.X, e.Position.Y-g.origin.Y
 				ax, ay := max(dx, -dx), max(dy, -dy)
 				if !g.dragging {
-					slop := float32(gtx.Dp(12))
+					slop := float32(gtx.Dp(6)) // before a list takes a slanted swipe
 					if ay >= slop && ay >= ax || e.Kind == pointer.Release {
 						g.down = false
 						continue
 					}
-					if ax < slop || ax < 1.3*ay {
+					if ax < slop || ax < 1.1*ay {
 						continue
 					}
 					if !a.screen.panel() {
@@ -133,13 +141,14 @@ func (a *App) updateSheet(gtx layout.Context) {
 					s.value = 1 - fraction
 				}
 				if e.Kind == pointer.Release {
-					flick := e.Time-g.at < 320*time.Millisecond && dx >= float32(gtx.Dp(36))
+					flick := e.Time-g.at < 320*time.Millisecond && dx >= float32(gtx.Dp(24))
 					switch {
 					case fraction < .32 && !flick:
 						s.transition(a.screen, gtx.Now)
 					case opening:
 						a.show(s.page)
 					default:
+						hideKeyboard(gtx)
 						a.dismissPanel()
 					}
 				}
@@ -164,14 +173,18 @@ func (a *App) drawSheet(gtx layout.Context, safe layout.Inset, amount float32) {
 	})
 	width := min(gtx.Dp(432), max(1, screenSize.X-gtx.Dp(32)))
 	height := max(1, screenSize.Y-gtx.Dp(48))
-	contentInset := layout.Inset{}
+	radius := gtx.Dp(28)
+	var at image.Point
 	if a.opts.Phone {
-		width, height = drawerWidth(gtx), screenSize.Y
-		contentInset = safe
+		margin := gtx.Dp(islandMargin)
+		top, bottom := max(margin, gtx.Dp(safe.Top)), max(margin, gtx.Dp(safe.Bottom))
+		left, right := max(margin, gtx.Dp(safe.Left)), max(margin, gtx.Dp(safe.Right))
+		width, height = drawerWidth(gtx)-margin, max(1, screenSize.Y-top-bottom)
+		radius = gtx.Dp(islandCorner)
+		hidden := 1 - float64(amount)
+		at = image.Pt(left-int(math.Round(hidden*float64(width+left))), top)
 		if s.page == screenPreferences {
-			contentInset.Left = 0
-		} else {
-			contentInset.Right = 0
+			at.X = screenSize.X - right - width + int(math.Round(hidden*float64(width+right)))
 		}
 	}
 	gtx.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, height)}
@@ -179,23 +192,11 @@ func (a *App) drawSheet(gtx layout.Context, safe layout.Inset, amount float32) {
 		gtx.Constraints.Min.Y = height
 	}
 	rec := op.Record(gtx.Ops)
-	size := contentInset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return a.panelContent(gtx, s.page)
-	}).Size
+	size := a.panelContent(gtx, s.page).Size
 	content := rec.Stop()
-	at := screenSize.Sub(size).Div(2)
-	radius := gtx.Dp(28)
 	shape := clip.UniformRRect(image.Rectangle{Max: size}, radius)
-	if a.opts.Phone {
-		shift := int(math.Round(float64(1-amount) * float64(width)))
-		at.X, at.Y = -shift, 0
-		if s.page == screenPreferences {
-			at.X = screenSize.X - width + shift
-			shape.NE, shape.SE = 0, 0
-		} else {
-			shape.NW, shape.SW = 0, 0
-		}
-	} else {
+	if !a.opts.Phone {
+		at = screenSize.Sub(size).Div(2)
 		at.Y += int(float32(gtx.Dp(18)) * (1 - amount))
 		if amount < 1 {
 			defer paint.PushOpacity(gtx.Ops, amount).Pop()
@@ -205,7 +206,7 @@ func (a *App) drawSheet(gtx layout.Context, safe layout.Inset, amount float32) {
 	defer shape.Push(gtx.Ops).Pop()
 	s.shield.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		paint.Fill(gtx.Ops, mix(p.bg, p.surface, .4))
-		stroke(gtx, shape.Path(gtx.Ops), float32(gtx.Dp(2)), alpha(p.outline, 160))
+		frame(gtx, f32.Point{}, layout.FPt(size), f32.Pt(float32(radius), float32(radius)), float32(gtx.Dp(1)), alpha(p.outline, 200))
 		return layout.Dimensions{Size: size}
 	})
 	content.Add(gtx.Ops)
@@ -232,17 +233,24 @@ func (a *App) panelContent(gtx layout.Context, page screen) layout.Dimensions {
 		// Back is always at the top left and Close at the top right. They stay
 		// pinned, even with the software keyboard.
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				// The icon of the page takes the place of Back where there is none.
+				_, deeper := a.parent(page)
+				slot := func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(48), gtx.Dp(48)))
+					return layout.Center.Layout(gtx, icon(glyph, colors(a.theme).muted, 24))
+				}
+				left, middle := slot, layout.Spacer{}.Layout
+				if deeper {
+					left, middle = func(gtx layout.Context) layout.Dimensions {
+						return a.button(gtx, control{click: &a.back, name: "Back", glyph: backGlyph}, gtx.Dp(48), true)
+					}, slot
+				}
 				return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
+					layout.Rigid(left),
+					layout.Rigid(middle),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if _, ok := a.parent(page); !ok {
-							return layout.Dimensions{Size: image.Pt(gtx.Dp(48), gtx.Dp(48))}
-						}
-						return a.iconButton(gtx, &a.back, a.tr("Back"), "Back", backGlyph)
-					}),
-					layout.Rigid(icon(glyph, colors(a.theme).muted, 24)),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return a.iconButton(gtx, &a.dismiss, a.tr("Close"), "Close", cancelGlyph)
+						return a.button(gtx, control{click: &a.dismiss, name: "Close", glyph: cancelGlyph}, gtx.Dp(48), true)
 					}),
 				)
 			})

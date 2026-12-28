@@ -4,7 +4,7 @@
 
 typedef enum {
     TunviServersLoad, TunviServersSave,
-    TunviProfileImportImage,
+    TunviProfileImportImage, TunviClipboardRead,
 } TunviProfileOp;
 
 typedef enum {
@@ -19,7 +19,8 @@ enum { TunviServersMaxBytes = 1024 * 1024 };
 
 // Copies the text to save before returning. Completion is asynchronous and
 // exactly once. The returned NUL-terminated UTF-8 text is borrowed only during
-// the callback: the server list, NULL if there is none, or an imported link.
+// the callback: the server list, the text on the clipboard, NULL if there is none, or an
+// imported link.
 // Saving an empty text erases the list. Image imports never save a profile or
 // start the VPN.
 void TunviProfileRequest(uint64_t id, int32_t op, const char *text, TunviProfileCompletion completion);

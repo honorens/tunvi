@@ -40,7 +40,7 @@ func (t *tooltip) hover(gtx layout.Context, click *widget.Clickable, name string
 func (t *tooltip) update(gtx layout.Context) {
 	t.seen = false
 	for {
-		e, ok := gtx.Event(pointer.Filter{Target: t, Kinds: pointer.Move | pointer.Enter})
+		e, ok := gtx.Event(pointer.Filter{Target: t, Kinds: pointer.Move | pointer.Enter | pointer.Press})
 		if !ok {
 			return
 		}
@@ -48,6 +48,12 @@ func (t *tooltip) update(gtx layout.Context) {
 			t.cursor, t.mouse = e.Position.Round(), e.Source == pointer.Mouse
 		}
 	}
+}
+
+// active reports whether to highlight a control. After a tap Gio still counts
+// the finger as hovering, which would leave the button lit.
+func (a *App) active(gtx layout.Context, click *widget.Clickable) bool {
+	return click.Pressed() || click.Hovered() && a.tooltip.mouse || gtx.Focused(click)
 }
 
 // drawTooltip comes last, on top of everything.

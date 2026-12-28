@@ -45,6 +45,8 @@ type Options struct {
 	Vault      ServerVault
 	ScanFile   func(context.Context) (profile.Profile, error)
 	Camera     camera.Stream
+	// ReadClipboard replaces the clipboard of Gio where that is not usable.
+	ReadClipboard func(context.Context) (string, error)
 	// Optional single-shot capture for hosts without a live stream.
 	ScanCamera func(context.Context) (profile.Profile, error)
 	// Language is the device locale used when the preference is Automatic.
@@ -454,7 +456,7 @@ func (a *App) update(gtx layout.Context) {
 	if a.screen == screenForm {
 		fields := []*field{&a.server, &a.password, &a.domain}
 		for i, f := range fields {
-			if f.updateInput(gtx) {
+			if a.updateInput(gtx, f) {
 				if i+1 < len(fields) {
 					gtx.Execute(key.FocusCmd{Tag: &fields[i+1].Editor})
 				} else {
@@ -474,10 +476,10 @@ func (a *App) update(gtx layout.Context) {
 		a.updatePreferences(gtx)
 	}
 	if a.screen == screenOptions {
-		if a.user.updateInput(gtx) {
+		if a.updateInput(gtx, &a.user) {
 			gtx.Execute(key.FocusCmd{Tag: &a.key.Editor})
 		}
-		a.key.updateInput(gtx)
+		a.updateInput(gtx, &a.key)
 	}
 	if (a.screen == screenOptions || a.screen == screenProblem && a.problem.Code == deploy.CodeExists) &&
 		a.serverSettings.Clicked(gtx) {
@@ -582,8 +584,6 @@ func (a *App) Layout(gtx layout.Context, inset layout.Inset) layout.Dimensions {
 		a.drawSheet(gtx, inset, visible)
 	}
 	a.registerSwipe(gtx)
-	if !a.opts.Phone {
-		a.drawTooltip(gtx)
-	}
+	a.drawTooltip(gtx)
 	return layout.Dimensions{Size: size}
 }

@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"image"
+	"io"
+	"strings"
 	"time"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
 	"gioui.org/io/transfer"
 	"gioui.org/layout"
@@ -208,8 +209,17 @@ func (a *App) updateImport(gtx layout.Context) {
 	case paste:
 		a.clearImport()
 		s.state, s.deadline = pasting, gtx.Now.Add(5*time.Second)
-		s.pasteTag = new(pasteRequest)
-		gtx.Execute(clipboard.ReadCmd{Tag: s.pasteTag})
+		if a.opts.ReadClipboard != nil {
+			s.deadline = gtx.Now.Add(2 * time.Minute) // the system may ask for permission
+		}
+		tag := new(pasteRequest)
+		s.pasteTag = tag
+		a.readClipboard(gtx, tag, func(text string) {
+			if a.scanner.pasteTag == tag {
+				value, _ := readPaste(io.NopCloser(strings.NewReader(text)), profile.MaxLinkBytes, true)
+				a.validateImport(parsedProfile(value))
+			}
+		})
 	case v.camera.Clicked(gtx):
 		a.startCamera(true)
 	}

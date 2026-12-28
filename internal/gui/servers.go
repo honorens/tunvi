@@ -243,7 +243,7 @@ func (a *App) serverCard(gtx layout.Context, row *serverRow, connected bool) lay
 	if connected {
 		fill, ink, glyph = mix(p.surface, p.success, .12), p.successInk, lockedGlyph
 	}
-	if row.choose.Hovered() || gtx.Focused(&row.choose) {
+	if a.active(gtx, &row.choose) {
 		fill = mix(fill, p.ink, .06)
 	}
 	return layout.Background{}.Layout(gtx,

@@ -169,7 +169,7 @@ func (a *App) button(gtx layout.Context, item control, height int, round bool) l
 			switch {
 			case item.click.Pressed():
 				fill, line = mix(fill, ink, .16), ink
-			case item.click.Hovered() || gtx.Focused(item.click):
+			case a.active(gtx, item.click):
 				line, fill = p.ink, mix(fill, ink, .08)
 			}
 		}
@@ -248,7 +248,7 @@ func (a *App) row(click *widget.Clickable, name, description string, left, right
 			if click != nil {
 				semantic.Button.Add(gtx.Ops)
 				pointer.CursorPointer.Add(gtx.Ops)
-				if click.Hovered() || click.Pressed() || gtx.Focused(click) {
+				if a.active(gtx, click) {
 					fill = mix(fill, p.ink, .1)
 				}
 			}
