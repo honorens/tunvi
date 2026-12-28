@@ -1,8 +1,8 @@
 # Android host
 
 `make package-android` embeds the unmodified `gogio -target android -buildmode archive`
-output in `dist/Tunvi-android.apk`. It retains package ID `io.github.honorens.tunvi`,
-the legacy launcher component, and the previous signing certificate when
+output in `dist/Tunvi-android.apk`. Both variants launch `org.gioui.TunviActivity`.
+The release retains package ID `io.github.honorens.tunvi` and the previous signing certificate when
 `ANDROID_KEYSTORE` and `GOGIO_SIGNPASS` are supplied. Local non-tag builds
 without those variables use the SDK debug certificate on the non-debuggable
 release variant. Tag packaging requires a keystore. Use `TUNVI_VPN_PREVIEW=1`

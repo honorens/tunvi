@@ -72,9 +72,7 @@ if [[ $variant == release && $badging == *application-debuggable* ]]; then
   echo "Stable Android APK must not be debuggable" >&2
   exit 1
 fi
-launcher=org.gioui.TunviActivity
-[[ $variant != release ]] || launcher=org.gioui.GioActivity
-grep -Fq "launchable-activity: name='$launcher'" <<< "$badging" \
+grep -Fq "launchable-activity: name='org.gioui.TunviActivity'" <<< "$badging" \
   || { echo "Unexpected Android launcher activity" >&2; exit 1; }
 contents=$(unzip -Z1 "$staged")
 for entry in lib/{arm64-v8a,armeabi-v7a,x86_64}/libgio.so \

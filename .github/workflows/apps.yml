@@ -50,6 +50,20 @@ jobs:
       - name: Build the native service client
         run: go build -tags tunvi_windows_preview ./cmd/tunvi-app
 
+  linux-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Exercise TUN and routing in an isolated network namespace
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq nftables
+          go test -c -o "$RUNNER_TEMP/linux-policy.test" ./internal/vpn/linux
+          sudo unshare --net env TUNVI_TEST_ISOLATED_NETNS=1 "$RUNNER_TEMP/linux-policy.test" \
+            -test.v -test.run '^Test(OwnedTUN|Policy)InIsolatedNamespace$'
+
   package:
     needs: check
     strategy:
