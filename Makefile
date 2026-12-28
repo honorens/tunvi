@@ -1,6 +1,6 @@
 # Development tasks; "make help" lists them.
 VERSION := $(shell cat VERSION)
-SCRIPTS := install.sh setup.sh guard/guard.sh test/e2e.sh test/install.sh test/npm.sh ios/build-go.sh scripts/package.sh
+SCRIPTS := install.sh setup.sh guard/guard.sh test/e2e.sh test/install.sh test/npm.sh ios/build-go.sh apple/check-ios-entitlements.sh scripts/package.sh scripts/vpn-notices.sh
 
 .PHONY: help lint test e2e cli app screenshots ios package-cli package-npm package-macos package-windows package-linux package-android clean
 

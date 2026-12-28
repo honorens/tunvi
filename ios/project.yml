@@ -17,11 +17,18 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - ../apple/TunnelCredential.m
+      - ../apple/TunnelCredential.h
+      - ../apple/TunnelManager.m
+      - ../apple/TunviVPN.h
+      - ../apple/ProfileBridge.m
+      - ../apple/TunviProfile.h
       - path: Assets.xcassets
         optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunvi
+        CODE_SIGN_ENTITLEMENTS: App.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTED_PLATFORMS: iphoneos
@@ -33,6 +40,13 @@ targets:
       - sdk: QuartzCore.framework
       - sdk: UIKit.framework
       - sdk: Security.framework
+      - sdk: NetworkExtension.framework
+      - sdk: AVFoundation.framework
+      - sdk: ImageIO.framework
+      - sdk: UniformTypeIdentifiers.framework
+      - sdk: Vision.framework
+      - target: TunviPacketTunnel
+        embed: true
     preBuildScripts:
       - name: Build the Go app
         script: ./build-go.sh
@@ -48,7 +62,10 @@ targets:
         UIUserInterfaceStyle: Dark
         UIViewControllerBasedStatusBarAppearance: true
         NSLocalNetworkUsageDescription: Needed only if the server you set up is in your own network.
-        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Use the camera to import a Tunvi server QR code. Tunvi does not save the photo.
+        TunviKeychainAccessGroup: $(AppIdentifierPrefix)io.github.honorens.tunvi.vpn
+        TunviProfileAccessGroup: $(AppIdentifierPrefix)io.github.honorens.tunvi.profiles
+        TunviPacketProviderIdentifier: io.github.honorens.tunvi.packet
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -58,6 +75,37 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Main
                 UISceneDelegateClassName: SceneDelegate
+  TunviPacketTunnel:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ../apple/PacketTunnelProvider.h
+      - ../apple/PacketTunnelProvider.m
+      - ../apple/TunnelCredential.h
+      - ../apple/TunnelCredential.m
+      - ../apple/TunviPacket.h
+      - ../apple/TunviVPN.h
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunvi.packet
+        INFOPLIST_FILE: PacketTunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ../apple/PacketTunnel.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTED_PLATFORMS: iphoneos
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS: [$(inherited), $(DERIVED_FILE_DIR)/libtunvi-packet.a, -lresolv]
+        CLANG_ENABLE_OBJC_ARC: YES
+        CLANG_ENABLE_MODULES: YES
+    dependencies:
+      - sdk: NetworkExtension.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+    preBuildScripts:
+      - name: Build the Go packet engine
+        script: ./build-go.sh packet
+        basedOnDependencyAnalysis: false
+        outputFiles: [$(DERIVED_FILE_DIR)/libtunvi-packet.a]
   TunviUITests:
     type: bundle.ui-testing
     platform: iOS

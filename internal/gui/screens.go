@@ -27,6 +27,8 @@ func (a *App) rows(gtx layout.Context) []layout.Widget {
 		return a.doneScreen(gtx)
 	case screenProblem:
 		return a.problemScreen(gtx)
+	case screenVPN:
+		return a.vpnScreen()
 	}
 	return a.formScreen()
 }
@@ -58,16 +60,22 @@ func (a *App) formScreen() []layout.Widget {
 				return option(gtx, th, &a.reality, "Reality mode", "Hides the VPN better from strict networks.")
 			}, gap(16),
 			func(gtx layout.Context) layout.Dimensions {
-				return option(gtx, th, &a.allowRU, "Allow Russian sites", "Normally they open directly, not through your server.")
+				return option(gtx, th, &a.allowRU, "Allow Russian sites", "By default the server blocks these destinations.")
 			}, gap(16),
 			func(gtx layout.Context) layout.Dimensions {
 				return option(gtx, th, &a.replace, "Replace the existing setup", "Creates a new link. Links you already shared stop working.")
 			}, gap(16),
 		)
 	}
-	return append(rows, gap(6), func(gtx layout.Context) layout.Dimensions {
+	rows = append(rows, gap(6), func(gtx layout.Context) layout.Dimensions {
 		return signButton(gtx, th, &a.start, "Set up my server")
 	})
+	if a.opts.VPN != nil {
+		rows = append(rows, gap(6), func(gtx layout.Context) layout.Dimensions {
+			return textButton(gtx, th, &a.vpn.open, "Connect to an existing server")
+		})
+	}
+	return rows
 }
 
 func (a *App) confirmScreen() []layout.Widget {
@@ -145,7 +153,7 @@ func (a *App) stepRows(gtx layout.Context, current lamp) []layout.Widget {
 
 func (a *App) doneScreen(gtx layout.Context) []layout.Widget {
 	th, res := a.theme, a.result
-	rows := []layout.Widget{title(th, "Your VPN is ready").Layout, gap(16)}
+	rows := []layout.Widget{title(th, "Your VPN server is ready").Layout, gap(16)}
 	if res.Warning != nil {
 		rows = []layout.Widget{
 			title(th, "Almost there").Layout, gap(14),
@@ -157,6 +165,12 @@ func (a *App) doneScreen(gtx layout.Context) []layout.Widget {
 	next := "Then scan the code with it, or copy the link and import it, and connect."
 	if a.opts.Phone {
 		next = "Then copy the link, choose “Import from clipboard” in the app and connect. Other devices can scan the code."
+	}
+	if a.opts.VPN != nil {
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return signButton(gtx, th, &a.vpn.fromResult, "Connect on this device")
+		}, gap(18))
+		next = "On another device, import the link or scan the QR code. You don't need to set up the server again."
 	}
 	rows = append(rows,
 		a.exitSign, gap(16),

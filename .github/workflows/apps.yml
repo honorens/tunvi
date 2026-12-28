@@ -102,6 +102,25 @@ jobs:
       - run: ./test/npm.sh
         shell: bash
 
+  android-vpn-preview:
+    if: github.ref_type != 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: make package-android
+        env: { TUNVI_VPN_PREVIEW: "1" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-vpn-preview
+          path: dist/Tunvi-android-preview.apk
+          if-no-files-found: error
+
   ios:
     if: github.ref_type != 'tag' # a release has no iOS file, and main was already checked
     needs: check

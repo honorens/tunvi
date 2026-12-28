@@ -3,6 +3,7 @@
 #
 # Environment: MACOS_IDENTITY=<codesign identity, default ad-hoc>
 #              ANDROID_KEYSTORE=<file> and GOGIO_SIGNPASS=<password> (default: the debug key)
+#              TUNVI_VPN_PREVIEW=1: package the experimental Android VPN host
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 VERSION=$(<VERSION)
@@ -58,6 +59,18 @@ case "${1:-}" in
     tar -czf "dist/$name.tar.gz" -C "$TMP" "$name"
     ;;
   android)
+    if [[ "${TUNVI_VPN_PREVIEW:-0}" == 1 ]]; then
+      gogio -target android -buildmode archive -arch arm64,arm,amd64 -minsdk 24 -targetsdk 36 \
+        -o "$TMP/tunvi.aar"
+      GOOS=android GOARCH=arm64 CGO_ENABLED=1 bash scripts/vpn-notices.sh "$TMP/assets/licenses" ./cmd/tunvi-app
+      args=("-PgioAar=$TMP/tunvi.aar" "-PvpnNotices=$TMP/assets" "-PvpnPreview=true" "-PversionName=$VERSION"
+        "-PversionCode=${FULL_VERSION##*.}")
+      android/gradlew -p android "${args[@]}" assembleDebug testDebugUnitTest
+      apks=(android/build/outputs/apk/debug/*.apk)
+      [[ ${#apks[@]} == 1 && -f "${apks[0]}" ]]
+      cp "${apks[0]}" dist/Tunvi-android-preview.apk
+      exit 0
+    fi
     sign=()
     [[ -z "${ANDROID_KEYSTORE:-}" ]] || sign=(-signkey "$ANDROID_KEYSTORE")
     gogio -target android -arch arm64,arm,amd64 -minsdk 24 -targetsdk 36 ${sign[@]+"${sign[@]}"} -o dist/Tunvi-android.apk

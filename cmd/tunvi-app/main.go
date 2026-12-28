@@ -1,4 +1,4 @@
-// Command tunvi-app is the graphical installer for desktops and phones.
+// Command tunvi-app is the graphical app for desktops and phones.
 package main
 
 import (
@@ -49,12 +49,17 @@ func run() error {
 		app.NavigationColor(gui.Background),
 	)
 	links := &browser{window: &w}
-	ui, err := gui.New(installer, gui.Options{
+	opts := gui.Options{
 		Phone:      phone,
 		Clients:    clients.For(runtime.GOOS, runtime.GOARCH),
 		OpenURL:    links.open,
 		Invalidate: w.Invalidate,
-	})
+	}
+	configureVPN(&opts)
+	if opts.VPN != nil {
+		defer opts.VPN.Close()
+	}
+	ui, err := gui.New(installer, opts)
 	if err != nil {
 		return err
 	}

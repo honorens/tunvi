@@ -29,6 +29,8 @@ Linux needs the packages in `.github/linux-packages.txt`; Android needs `ANDROID
 
 - `test/e2e.sh [tls|reality|proxy]` starts the generated configuration with an internal CA and an Xray
   client built from the link. It checks the tunnel, the 404 decoy, blocked destinations and the guard.
+  `RUN_EMBEDDED=1` also tests the embedded packet engine against the same server and a private UDP
+  responder. The test CA is only added by the Go test binary; certificate verification remains enabled.
 - `test/install.sh` turns a systemd container into a "server" and drives the CLI against it: Docker
   installation, update, rotation, sudo, removal and the one-line command. Then it exercises a
   pre-existing Caddy, conflicts, site ownership and shared updates without restarting Caddy.
@@ -43,7 +45,7 @@ Linux needs the packages in `.github/linux-packages.txt`; Android needs `ANDROID
 - `release.yml` does the same for a tag, then publishes the GitHub release and the npm package. npm
   accepts it as a [trusted publisher](https://docs.npmjs.com/trusted-publishers): package settings →
   *Trusted publisher* → GitHub Actions, `honorens` / `tunvi` / `release.yml`. No token is stored.
-- `image.yml` resolves the latest Xray release, runs the end-to-end test and pushes both images on
+- `image.yml` uses the Xray release pinned in `Dockerfile`, runs the end-to-end test and pushes both images on
   `main`, on `v*` tags and weekly. Tags: `latest`, `xray-<version>`, `<semver>`, `sha-<commit>`.
 - `blocklist.yml` refreshes `guard/scanners.txt` daily through a pull request.
 - Dependabot keeps actions, Go modules and base images current.

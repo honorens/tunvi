@@ -22,6 +22,8 @@ import (
 
 	"github.com/honorens/tunvi/internal/clients"
 	"github.com/honorens/tunvi/internal/deploy"
+	"github.com/honorens/tunvi/internal/vpn"
+	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
 // Backend does the work; *deploy.Installer in the real app.
@@ -37,6 +39,10 @@ type Options struct {
 	OpenURL    func(string) error // opens the browser or the app store; called from other goroutines
 	Invalidate func()             // asks for a new frame; called from other goroutines
 	Now        func() time.Time
+	VPN        *vpn.Session // nil on builds without a native tunnel
+	Vault      ProfileVault
+	ScanFile   func(context.Context) (profile.Profile, error)
+	ScanCamera func(context.Context) (profile.Profile, error)
 }
 
 type screen int
@@ -47,6 +53,7 @@ const (
 	screenWork
 	screenDone
 	screenProblem
+	screenVPN
 )
 
 const maxLog = 400 // lines
@@ -82,6 +89,7 @@ type App struct {
 	clients                                                      []widget.Clickable
 	openByHand                                                   string // address that could not be opened
 	list                                                         widget.List
+	vpn                                                          vpnView
 }
 
 // New creates the app.
@@ -106,6 +114,10 @@ func New(backend Backend, opts Options) (*App, error) {
 	a.user = newField("User name", "root", "", key.HintText)
 	a.key = newField("SSH key (optional)", "-----BEGIN OPENSSH PRIVATE KEY-----", "Paste a private key to log in without a password. If the key has a passphrase, enter it as the password.", key.HintText)
 	a.key.SingleLine, a.key.Submit, a.key.mono = false, false, true
+	a.vpn.link = newField("Server link", "vless://…", "Paste the link you received. Importing won't connect you.", key.HintPassword)
+	// Retain one extra character so truncation can't make an oversized link valid.
+	a.vpn.link.Mask, a.vpn.link.MaxLen = '•', profile.MaxLinkBytes+1
+	a.vpn.link.Submit = false
 	return a, nil
 }
 
@@ -265,6 +277,12 @@ func (a *App) home() {
 		a.cancel()
 	}
 	a.job++
+	a.vpn.link.SetText("")
+	a.vpn.scanning = false
+	if a.vpn.vaultBusy {
+		a.vpn.vaultBusy = false
+		a.vpn.vaultLoaded = false
+	}
 	a.show(screenForm)
 }
 
@@ -329,7 +347,7 @@ func (a *App) update(gtx layout.Context) {
 	if a.details.Clicked(gtx) {
 		a.showDetails = !a.showDetails
 	}
-	if a.copyLink.Clicked(gtx) {
+	if a.copyLink.Clicked(gtx) && a.result != nil {
 		a.copy(gtx, a.result.Link)
 	}
 	for i := range a.clients {
@@ -340,6 +358,7 @@ func (a *App) update(gtx layout.Context) {
 	if a.copyLog.Clicked(gtx) {
 		a.copy(gtx, strings.Join(a.log, "\n"))
 	}
+	a.updateVPN(gtx)
 }
 
 func (a *App) open(url string) {
@@ -396,7 +415,7 @@ func (a *App) Layout(gtx layout.Context, inset layout.Inset) layout.Dimensions {
 			}),
 		)
 	}
-	share := map[screen]float32{screenForm: 0.24, screenConfirm: 0.24, screenWork: 0.42, screenDone: 0.16, screenProblem: 0.24}[a.screen]
+	share := map[screen]float32{screenForm: 0.24, screenConfirm: 0.24, screenWork: 0.42, screenDone: 0.16, screenProblem: 0.24, screenVPN: 0.16}[a.screen]
 	view := int(float32(size.Y)*share) + gtx.Dp(inset.Top)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

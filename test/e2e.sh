@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Local end-to-end test without a VPS: real setup.sh output and Caddyfiles (plus
 # `tls internal`), an Xray client built from link.txt, curl through its SOCKS port.
+# RUN_EMBEDDED=1 also exercises the built-in Xray engine with raw UDP packets.
 #   test/e2e.sh                 all modes (tls, reality, proxy)
 #   test/e2e.sh reality         one mode
 #   KEEP=1 test/e2e.sh tls      keep containers and the work directory
@@ -15,6 +16,18 @@ if [[ -z "${SKIP_BUILD:-}" ]]; then
 fi
 docker pull -q curlimages/curl >/dev/null   # keep pull output out of the checks
 MODES=("$@"); [[ ${#MODES[@]} -gt 0 ]] || MODES=(tls reality proxy)
+
+ENGINE_TMP=''
+if [[ "${RUN_EMBEDDED:-0}" == 1 ]]; then
+  ENGINE_TMP=$(mktemp -d)
+  trap 'rm -rf "$ENGINE_TMP"' EXIT
+  case "$(docker info --format '{{.Architecture}}')" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo 'Unsupported Docker architecture for the embedded engine test' >&2; exit 1 ;;
+  esac
+  GOOS=linux GOARCH=$arch CGO_ENABLED=0 go test -c -o "$ENGINE_TMP/check" ./internal/vpn/engine
+fi
 
 FAILED=0
 pass() { echo "PASS [$MODE] $1"; }
@@ -51,10 +64,12 @@ run_mode() {
   fi
   grep -q 'tls internal' "$T/Caddyfile"
 
-  python3 -I - "$(cat "$T/src/client/link.txt")" > "$T/client.json" <<'PY'
-import json, sys
+  (umask 077; python3 -I - 3<"$T/src/client/link.txt" > "$T/client.json" <<'PY'
+import json, os
 from urllib.parse import urlsplit, parse_qs
-u = urlsplit(sys.argv[1]); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+with os.fdopen(3) as link:
+    u = urlsplit(link.read().strip())
+q = {k: v[0] for k, v in parse_qs(u.query).items()}
 stream = {"network": q["type"], "security": q["security"],
           "xhttpSettings": {"path": q["path"], "mode": q["mode"], **({"host": q["host"]} if "host" in q else {})}}
 if q["security"] == "reality":
@@ -63,16 +78,17 @@ if q["security"] == "reality":
 else:  # test-only: trust Caddy's local CA
     stream["tlsSettings"] = {"serverName": q["sni"], "fingerprint": q["fp"], "alpn": q["alpn"].split(","),
         "certificates": [{"usage": "verify", "certificateFile": "/data/caddy/pki/authorities/local/root.crt"}]}
-print(json.dumps({"log": {"loglevel": "warning"},
+print(json.dumps({"log": {"access": "none", "error": "none", "loglevel": "none"},
   "inbounds": [{"listen": "0.0.0.0", "port": 1080, "protocol": "socks", "settings": {"udp": False}}],
   "outbounds": [{"protocol": "vless", "streamSettings": stream, "settings": {
     "address": u.hostname, "port": u.port,
     "id": u.username, "encryption": q["encryption"], "flow": q["flow"]}}]}))
 PY
+  )
   : > "$T/allow.txt"
   # The guard is root without CAP_DAC_OVERRIDE: it needs world-readable files, like on a server.
   chmod 755 "$T"
-  chmod 644 "$T/client.json" "$T/Caddyfile" "$T/allow.txt"
+  chmod 644 "$T/allow.txt"
 
   # tls/reality: Caddy shares Xray's network namespace (host networking on a VPS).
   # proxy: Xray and an independent Caddy on one Docker network (an existing reverse proxy).
@@ -81,6 +97,33 @@ PY
     entry=caddy
     xray_net="networks: { net: { aliases: [tunvi] } }"
     caddy_net="networks: { net: { aliases: [vpn.test] } }"
+  fi
+  local dns_ip=10.250.73.201 dns_service=''
+  if [[ -n "$ENGINE_TMP" ]]; then
+    # Allow only the private fixture DNS tuple; leave all other server
+    # blocking rules in place for the ordinary client assertions below.
+    python3 -I - "$T/src/xray/config.json" "$dns_ip" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    config = json.load(source)
+config["routing"]["rules"].insert(0, {
+    "type": "field", "ip": [sys.argv[2]], "port": "53535",
+    "network": "udp", "outboundTag": "direct",
+})
+with open(sys.argv[1], "w", encoding="utf-8") as destination:
+    json.dump(config, destination)
+PY
+    dns_service=$(cat <<EOF
+  dns-fixture:
+    image: python:3.13-alpine
+    read_only: true
+    cap_drop: [ALL]
+    user: "65532:65532"
+    command: ["python3", "-B", "/dns.py"]
+    volumes: ["$ROOT/internal/vpn/engine/testdata/live_dns.py:/dns.py:ro"]
+    networks: { net: { ipv4_address: $dns_ip } }
+EOF
+)
   fi
   cat > "$T/compose.yaml" <<EOF
 services:
@@ -115,10 +158,13 @@ services:
     # Fixed address: Docker may hand out a new IP on restart, and the guard checks target this one.
     networks: { net: { ipv4_address: $CLIENT_IP } }
     depends_on: [caddy]
+$dns_service
 networks: { net: { ipam: { config: [{ subnet: 10.250.73.0/24 }] } } }
 volumes: { pki: {} }
 EOF
-  "${DC[@]}" up -d xray caddy >/dev/null 2>&1
+  local services=(xray caddy)
+  [[ -z "$ENGINE_TMP" ]] || services+=(dns-fixture)
+  "${DC[@]}" up -d "${services[@]}" >/dev/null 2>&1
   for _ in $(seq 30); do
     "${DC[@]}" exec -T caddy test -s /data/caddy/pki/authorities/local/root.crt && break; sleep 1
   done
@@ -136,6 +182,35 @@ EOF
   expect "tunnel to example.com" "$(via https://example.com/)" 200
   expect_not "RU domain blocked" "$(via https://ya.ru/)" 200
   expect_not "private IP blocked" "$(via http://172.17.0.1/)" 200
+
+  if [[ -n "$ENGINE_TMP" ]]; then
+    local endpoint
+    endpoint=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$P-$entry-1")
+    if docker run --rm -i --network "container:$P-xray-1" --cap-drop ALL --user 65532:65532 \
+      python:3.13-alpine python3 -B - "$dns_ip" <<'PY'
+import socket, sys
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as resolver:
+    resolver.settimeout(3)
+    try:
+        resolver.sendto(bytes.fromhex("123401000001000000000000") + b"\x06engine\x04test\x00\x00\x01\x00\x01",
+                        (sys.argv[1], 53535))
+        sys.exit(0 if resolver.recv(512).endswith(b"\xc0\x00\x02\x7b") else 1)
+    except OSError:
+        sys.exit(1)
+PY
+    then pass "isolated resolver reachable from the server namespace"
+    else fail "isolated resolver unreachable from the server namespace"
+    fi
+    if docker run --rm -i --network "$NET" --read-only --cap-drop ALL --user 0:0 \
+      -e TUNVI_ENGINE_LIVE=1 -e "TUNVI_ENGINE_ENDPOINT=$endpoint" -e "TUNVI_ENGINE_DNS=$dns_ip:53535" \
+      -e TUNVI_ENGINE_TEST_CA=/data/caddy/pki/authorities/local/root.crt \
+      -v "$ENGINE_TMP/check:/check:ro" -v "${P}_pki:/data:ro" --entrypoint /check \
+      "$XRAY_IMAGE" -test.run '^TestLiveEngineUDP$' -test.timeout=50s < "$T/src/client/link.txt"; then
+      pass "embedded UDP and socket protection"
+    else
+      fail "embedded UDP or socket protection"
+    fi
+  fi
 
   # Guard: block the client's address, then allow it, then make sure rules are removed on stop.
   local client_ip
@@ -155,7 +230,6 @@ EOF
   expect "guard removes its table on stop" "$("${nft[@]}" list tables | grep -c tunvi_guard || true)" 0
 
   docker stats --no-stream --format "info [$MODE] xray memory: {{.MemUsage}}" "$P-xray-1"
-  if [[ $FAILED != 0 ]]; then "${DC[@]}" --profile guard logs --no-color | tail -40; fi
 }
 
 for m in "${MODES[@]}"; do run_mode "$m"; done

@@ -1,5 +1,9 @@
 # Connect your devices
 
+Stable Tunvi builds export a connection link and QR for the clients below.
+The [embedded VPN development preview](vpn-preview.md) is not a replacement
+for these instructions or a supported release.
+
 | Device | App | Import |
 |---|---|---|
 | **Android** | [v2rayNG](https://github.com/2dust/v2rayNG/releases/latest) (file ending in `universal.apk`) or [Happ](https://github.com/Happ-proxy/happ-android/releases/latest/download/Happ.apk) | **+** → *Scan QR code* or *Import from clipboard* |

@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
+def sdk = providers.gradleProperty('compileSdk').orElse('36').get().tokenize('.')
+
+android {
+    namespace = 'app.tunvi'
+    compileSdk {
+        version = release(sdk[0].toInteger()) {
+            if (sdk.size() == 2) {
+                minorApiLevel = sdk[1].toInteger()
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId = 'io.github.honorens.tunvi'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = providers.gradleProperty('versionCode').orElse('1').get().toInteger()
+        versionName = providers.gradleProperty('versionName').orElse('0.0.0').get()
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    if (providers.gradleProperty('vpnPreview').orElse('false').get().toBoolean()) {
+        buildTypes.debug.applicationIdSuffix = '.preview'
+    }
+
+    def vpnNotices = providers.gradleProperty('vpnNotices')
+    if (vpnNotices.isPresent()) {
+        sourceSets.main.assets.srcDir(vpnNotices.get())
+    }
+}
+
+dependencies {
+    implementation files(providers.gradleProperty('gioAar').orElse('libs/tunvi.aar'))
+    implementation 'androidx.activity:activity:1.13.0'
+    implementation 'androidx.core:core:1.18.0'
+    implementation 'com.google.zxing:core:3.5.4'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'junit:junit:4.13.2'
+}
