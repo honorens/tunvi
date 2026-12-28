@@ -110,6 +110,10 @@ config["routing"]["rules"].insert(0, {
     "type": "field", "ip": [sys.argv[2]], "port": "53535",
     "network": "udp", "outboundTag": "direct",
 })
+# Xray's freedom outbound refuses private addresses of its own accord.
+direct = next(o for o in config["outbounds"] if o["tag"] == "direct")
+direct.setdefault("settings", {})["firewall"] = [
+    {"action": "allow", "network": "udp", "ip": [sys.argv[2]], "port": "53535"}]
 with open(sys.argv[1], "w", encoding="utf-8") as destination:
     json.dump(config, destination)
 PY
