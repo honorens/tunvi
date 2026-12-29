@@ -20,7 +20,8 @@ screen. Share invitations privately: they contain the server's access credential
 The server list is saved in encrypted storage. On computers Tunvi stays in the
 menu bar or notification area, where you can switch servers. It speaks 20 languages.
 
-Android includes a preview of the built-in VPN. On desktop, portable packages work with
+Windows and Android include a preview of the built-in VPN. On Windows, press the power button and
+allow the installation of the VPN service once. On macOS and Linux, portable packages work with
 [external clients](https://github.com/honorens/tunvi/blob/main/docs/clients.md)
 when a privileged VPN component isn't installed. This release does not include an
 iPhone or iPad installer; local Full and Server-only iOS builds are documented
