@@ -9,8 +9,11 @@
 ARM computers: choose the file that ends with `arm64`. First start and all other ways to install:
 [docs/install.md](https://github.com/honorens/tunvi/blob/main/docs/install.md)
 
-Share a connection with an invitation link, a QR code, or sound. Tunvi can open
-saved QR images, connection text files, and Tunvi WAV files. To close the scanner
+Share a connection with an invitation link, a QR code, sound, or digits. Six digits
+are enough in the same Wi-Fi network, also for a computer without a camera and a
+microphone; longer digits work without any network. The camera and the microphone
+now work at the same time. A connection can be saved as a picture, a sound, or a text
+file. Both devices need this version. Tunvi can open saved QR images, connection text files, and Tunvi WAV files. To close the scanner
 and stop the camera or microphone, tap the close button or an empty part of the
 screen. Share invitations privately: they contain the server's access credentials.
 
