@@ -29,20 +29,18 @@ var (
 	cameraGlyph   = vectorGlyph(icons.ImagePhotoCamera)
 	fileGlyph     = vectorGlyph(icons.FileFolderOpen)
 	micGlyph      = vectorGlyph(icons.AVMic)
-	micOffGlyph   = vectorGlyph(icons.AVMicOff)
 	lockGlyph     = vectorGlyph(icons.ActionLockOutline)
 	lockedGlyph   = vectorGlyph(icons.ActionLock)
 	externalGlyph = vectorGlyph(icons.ActionOpenInNew)
 	retryGlyph    = vectorGlyph(icons.NavigationRefresh)
 	alertGlyph    = vectorGlyph(icons.AlertErrorOutline)
 	stopGlyph     = vectorGlyph(icons.AVStop)
-	tapGlyph      = vectorGlyph(icons.ActionTouchApp)
 )
 
 type dialMode uint8
 
 const (
-	dialQR dialMode = iota
+	dialAdd dialMode = iota
 	dialLens
 	dialPermission
 	dialUnavailable
@@ -72,24 +70,19 @@ func (a *App) primaryAction() action {
 	case screenImport:
 		switch a.scanner.state {
 		case permission:
-			if a.scanner.requested {
-				return action{dialPermission, &v.camera, tapGlyph, "Allow camera in device settings"}
-			}
-			return action{dialPermission, &v.camera, cameraGlyph, "Tap to allow camera"}
-		case noCamera:
-			return action{dialUnavailable, &v.camera, cameraGlyph, "Camera unavailable. Try again."}
+			return action{dialPermission, &v.scan, cameraGlyph, "Allow camera in device settings"}
+		case noInput:
+			return action{dialPermission, &v.scan, digitsGlyph, "Enter the digits"}
 		case paused:
-			return action{dialUnavailable, &v.camera, cameraGlyph, "Scan with camera"}
+			return action{dialUnavailable, &v.scan, cameraGlyph, "Scan with camera"}
 		case rejected:
-			return action{dialInvalid, &v.camera, alertGlyph, "No Tunvi connection was found."}
+			return action{dialInvalid, &v.scan, alertGlyph, "No Tunvi connection was found."}
 		case listening:
 			return action{dialListening, nil, micGlyph, "Listening… Play the sound on another device."}
 		case audioPermission:
-			return action{dialPermission, &v.audioRetry, micGlyph, "Tap to allow microphone"}
-		case noAudio:
-			return action{dialPermission, &v.audioRetry, micOffGlyph, "Microphone unavailable. Try again."}
+			return action{dialPermission, &v.scan, micGlyph, "Tap to allow microphone"}
 		case viewfinder:
-			return action{dialLens, nil, nil, "Point your camera at a QR code."}
+			return action{dialLens, nil, nil, "Point the camera at the code, or play the sound nearby."}
 		default:
 			return action{dialLoading, nil, nil, "Import server link"}
 		}
@@ -113,7 +106,7 @@ func (a *App) primaryAction() action {
 	case v.loading:
 		return action{dialLoading, nil, nil, "Loading servers…"}
 	case v.selected == nil:
-		return action{dialQR, &a.existingServer, qrGlyph, "Import QR code"}
+		return action{dialAdd, &a.existingServer, addGlyph, "Add a connection"}
 	case a.opts.VPN == nil:
 		return action{dialExternal, &a.existingServer, powerGlyph, "Use a VPN app"}
 	case s.State == vpn.Failed || v.command != vpn.CodeOK:
@@ -228,11 +221,10 @@ func (a *App) dialSide(gtx layout.Context, size image.Point) int {
 	diameter := min(float32(gtx.Dp(214)), .55*float32(short))
 	lens := min(float32(gtx.Dp(344)), .78*float32(short))
 	if a.screen == screenImport {
-		// Close sits on the longer axis; keep the viewfinder clear of it.
+		// Close sits on the longer axis and the digits below; keep the
+		// viewfinder clear of both.
 		lens = min(lens, float32(max(size.X, size.Y)-2*(pad+button+gtx.Dp(8))))
-		if a.opts.ListenAudio != nil {
-			lens = min(lens, float32(size.Y-2*(pad+button+gtx.Dp(8))))
-		}
+		lens = min(lens, float32(size.Y-2*(pad+button+gtx.Dp(8))))
 		lens = max(lens, float32(short)*.4)
 	}
 	diameter += (lens - diameter) * a.dial.aperture
@@ -262,16 +254,9 @@ func (a *App) dashboard(gtx layout.Context, act action) layout.Dimensions {
 			if a.opts.ScanFile != nil {
 				a.cornerButton(gtx, image.Pt(pad, bottom), button, &a.vpn.file, "Choose a file", fileGlyph)
 			}
-			if a.opts.ListenAudio != nil {
-				name, glyph := "Listen for a connection", micGlyph
-				if a.scanner.audioMode() {
-					name, glyph = "Stop listening", micOffGlyph
-				}
-				a.cornerButton(gtx, image.Pt((size.X-button)/2, bottom), button, &a.vpn.microphone, name, glyph)
-			}
+			a.cornerButton(gtx, image.Pt((size.X-button)/2, bottom), button, &a.vpn.digits, "Enter the digits", digitsGlyph)
 			a.cornerButton(gtx, image.Pt(size.X-pad-button, bottom), button, &a.vpn.chooseLink, "Paste a link", pasteGlyph)
 		}
-		// On narrow screens the mic takes the old bottom-center spot.
 		closeAt := image.Pt((size.X-button)/2, pad)
 		if size.X > size.Y {
 			closeAt = image.Pt(size.X-pad-button, (size.Y-button)/2)
@@ -327,7 +312,7 @@ func (a *App) dashboard(gtx layout.Context, act action) layout.Dimensions {
 func (a *App) wave(act action) float32 {
 	if !a.prefs.ReducedMotion && !a.dial.pace.slow {
 		switch act.mode {
-		case dialQR, dialPower, dialExternal, dialPermission:
+		case dialAdd, dialPower, dialExternal, dialPermission:
 			return float32(math.Mod(a.dial.time/2, 1))
 		}
 	}
@@ -349,7 +334,7 @@ func (a *App) drawDial(gtx layout.Context, act action, side int) {
 		radius := max(1, int(scale*q+.5))
 		return clip.Ellipse(image.Rect(-radius, -radius, radius, radius))
 	}
-	lit := act.mode == dialQR || act.mode == dialPower || act.mode == dialExternal || act.mode == dialConnected
+	lit := act.mode == dialAdd || act.mode == dialPower || act.mode == dialExternal || act.mode == dialConnected
 	look := dialLook{side: side, tint: d.tint, lit: lit, open: act.mode.spinning()}
 	if act.click != nil && a.active(gtx, act.click) {
 		amount := float32(.14)
@@ -385,6 +370,9 @@ func (a *App) drawDial(gtx layout.Context, act action, side int) {
 		crop := ellipse(.43).Push(gtx.Ops)
 		drawTexture(gtx, a.scanner.preview, scale*.86, scale*.86)
 		a.focusMarks(gtx, scale, tint)
+		if a.scanner.audio == audioLive {
+			glyphAt(gtx, image.Pt(0, int(.35*scale)), side/14, micGlyph, tint)
+		}
 		crop.Pop()
 		return
 	}
@@ -396,7 +384,7 @@ func (a *App) drawDial(gtx layout.Context, act action, side int) {
 		return
 	}
 	k := float32(.42)
-	if act.mode == dialQR {
+	if act.mode == dialAdd {
 		k = .40
 	}
 	if !a.prefs.ReducedMotion {
@@ -416,15 +404,6 @@ func (a *App) drawDial(gtx layout.Context, act action, side int) {
 		glyphAt(gtx, image.Pt(0, int(.285*scale)), side/8, externalGlyph, ink)
 	case dialRetry:
 		glyphAt(gtx, image.Pt(0, int(.285*scale)), side/8, retryGlyph, ink)
-	case dialUnavailable:
-		if a.scanner.state == noCamera {
-			var slash clip.Path
-			slash.Begin(gtx.Ops)
-			slash.MoveTo(f32.Pt(-k*scale/2, -k*scale/2))
-			slash.LineTo(f32.Pt(k*scale/2, k*scale/2))
-			stroke(gtx, slash.End(), scale*.04, asphalt)
-			glyphAt(gtx, image.Pt(0, int(.285*scale)), side/8, retryGlyph, ink)
-		}
 	}
 }
 

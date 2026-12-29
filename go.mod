@@ -5,6 +5,7 @@ go 1.27
 toolchain go1.27.5
 
 require (
+	filippo.io/cpace v0.0.0-20210101143347-24d601e2e469
 	fyne.io/systray v1.12.2
 	gioui.org v0.10.3
 	git.wow.st/gmp/jni v0.0.0-20210610011705-34026c7e22d0
@@ -37,6 +38,7 @@ require (
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
+	github.com/gtank/ristretto255 v0.1.2 // indirect
 	github.com/josephspurrier/goversioninfo v1.7.0 // indirect
 	github.com/juju/ratelimit v1.0.2 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect

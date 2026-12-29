@@ -15,27 +15,26 @@ import (
 )
 
 type vpnView struct {
-	servers                []*serverRow
-	selected               *serverRow
-	next                   *serverRow // connects as soon as the current tunnel is down
-	lastID                 int
-	command                vpn.Code
-	problem                string // about the last import
-	importFrom             screen
-	exportQR               paint.ImageOp
-	cancelScan             context.CancelFunc
-	asked                  bool // the vault was read at least once
-	loading                bool
-	loaded                 bool
-	saving                 bool
-	changed                bool // since the save in progress started
-	unsaved                bool // the vault does not work
-	removeArmed            time.Time
-	fromResult             widget.Clickable
-	showImport             widget.Clickable
-	chooseLink             widget.Clickable
-	file, camera           widget.Clickable
-	microphone, audioRetry widget.Clickable
+	servers            []*serverRow
+	selected           *serverRow
+	next               *serverRow // connects as soon as the current tunnel is down
+	lastID             int
+	command            vpn.Code
+	problem            string // about the last import
+	importFrom         screen
+	exportQR           paint.ImageOp
+	cancelScan         context.CancelFunc
+	asked              bool // the vault was read at least once
+	loading            bool
+	loaded             bool
+	saving             bool
+	changed            bool // since the save in progress started
+	unsaved            bool // the vault does not work
+	removeArmed        time.Time
+	fromResult         widget.Clickable
+	showImport         widget.Clickable
+	chooseLink         widget.Clickable
+	file, digits, scan widget.Clickable
 
 	connect, stop, cancelConnect widget.Clickable
 	share, remove                widget.Clickable

@@ -8,11 +8,13 @@ check_versions() {
         fail 'Expected a three-component short version and a one- to three-component build version.'
 }
 
-set_capture_usage() {
+set_usage_descriptions() {
     plutil -replace NSCameraUsageDescription -string \
         'Scan a Tunvi server QR code with the camera. Tunvi does not save camera images.' "$1"
     plutil -replace NSMicrophoneUsageDescription -string \
         'Listen for a Tunvi invite. Tunvi does not save microphone recordings.' "$1"
+    plutil -replace NSLocalNetworkUsageDescription -string \
+        'Find the device that shares a Tunvi connection with you, or a server in your own network.' "$1"
 }
 
 profile_get() { /usr/libexec/PlistBuddy -c "Print :$1" "$decoded_profile" 2>/dev/null; }

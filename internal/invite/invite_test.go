@@ -139,6 +139,25 @@ type readFunc func([]byte) (int, error)
 
 func (f readFunc) Read(p []byte) (int, error) { return f(p) }
 
+func TestExportedFilesCanBeRead(t *testing.T) {
+	names := map[string]bool{}
+	for _, export := range []func(profile.Profile) (File, error){SoundFile, TextFile, PictureFile} {
+		file, err := export(testProfile(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names[file.Name] || file.Type == "" {
+			t.Errorf("unusable name or type: %q, %q", file.Name, file.Type)
+		}
+		names[file.Name] = true
+		p, err := Read(bytes.NewReader(file.Data))
+		requireProfile(t, p, err)
+		if _, err := export(profile.Profile{}); err == nil {
+			t.Errorf("%s was made from an invalid profile", file.Name)
+		}
+	}
+}
+
 func TestFileBoundsAndErrors(t *testing.T) {
 	// Rewrite only the IHDR dimensions and checksum; the body should not
 	// be touched because the dimensions are rejected by DecodeConfig.

@@ -22,7 +22,8 @@ void TunviAudioStop(uint64_t id);
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #if TARGET_OS_OSX
-void TunviAudioSave(uint64_t id, const void *wav, size_t length, TunviAudioCompletion completion);
-void TunviAudioCancelSave(uint64_t id);
+// Copies the data and the suggested file name before returning.
+void TunviFileSave(uint64_t id, const char *name, const void *data, size_t length, TunviAudioCompletion completion);
+void TunviFileCancelSave(uint64_t id);
 #endif
 #endif

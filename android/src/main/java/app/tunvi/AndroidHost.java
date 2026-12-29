@@ -19,7 +19,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
+import java.net.Inet4Address;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -241,13 +245,13 @@ public final class AndroidHost {
                 return;
             }
             Context ctx = context;
-            byte[] wave = pendingDocument.wave;
-            pendingDocument.wave = null;
+            byte[] export = pendingDocument.export;
+            pendingDocument.export = null;
             try {
                 pendingDocument.work = FILES.submit(() -> {
-                    byte[] contents = wave == null
+                    byte[] contents = export == null
                             ? ProfileImport.document(ctx, document, pendingDocument.cancellation)
-                            : writeWave(ctx, document, pendingDocument.cancellation, wave);
+                            : writeDocument(ctx, document, pendingDocument.cancellation, export);
                     MAIN.post(() -> completeDocument(pendingDocument,
                             contents == null ? DOCUMENT_FAILED : contents));
                 });
@@ -257,14 +261,14 @@ public final class AndroidHost {
         }
     }
 
-    private static byte[] writeWave(Context ctx, Uri document, CancellationSignal cancellation, byte[] wave) {
+    private static byte[] writeDocument(Context ctx, Uri document, CancellationSignal cancellation, byte[] data) {
         try (var asset = ctx.getContentResolver().openAssetFileDescriptor(document, "wt", cancellation)) {
             if (asset == null) return DOCUMENT_FAILED;
             try (OutputStream output = asset.createOutputStream()) {
-                for (int offset = 0; offset < wave.length;) {
+                for (int offset = 0; offset < data.length;) {
                     cancellation.throwIfCanceled();
-                    int length = Math.min(8192, wave.length - offset);
-                    output.write(wave, offset, length);
+                    int length = Math.min(8192, data.length - offset);
+                    output.write(data, offset, length);
                     offset += length;
                 }
             }
@@ -318,6 +322,25 @@ public final class AndroidHost {
         return Locale.getDefault().toLanguageTag().getBytes(StandardCharsets.UTF_8);
     }
 
+    /** IPv4 addresses with prefix lengths, one per line. Go cannot list interfaces on Android 11 and newer. */
+    public static byte[] localNetworks() {
+        StringBuilder networks = new StringBuilder();
+        try {
+            for (NetworkInterface device : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!device.isUp() || device.isLoopback() || device.isPointToPoint()) continue;
+                for (InterfaceAddress address : device.getInterfaceAddresses()) {
+                    if (address.getAddress() instanceof Inet4Address) {
+                        networks.append(address.getAddress().getHostAddress()).append('/')
+                                .append(address.getNetworkPrefixLength()).append('\n');
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Without a list the app offers the other ways to share.
+        }
+        return networks.toString().getBytes(StandardCharsets.US_ASCII);
+    }
+
     public static int saveServers(String servers) {
         Context ctx = context;
         return ctx == null ? UNAVAILABLE : ServerStore.save(ctx, servers);
@@ -325,29 +348,29 @@ public final class AndroidHost {
 
     /** Opens the system photo/document picker. Returns a request ID or negative vpn.Code. */
     public static int importFile() {
-        return pickDocument(null);
+        return pickDocument(null, null, null);
     }
 
-    public static int saveWave(byte[] wave) {
-        if (wave == null || wave.length == 0 || wave.length > ProfileImport.FILE_LIMIT) return -UNAVAILABLE;
-        return pickDocument(wave);
+    public static int saveFile(byte[] data, String name, String type) {
+        if (data == null || data.length == 0 || data.length > ProfileImport.FILE_LIMIT) return -UNAVAILABLE;
+        return pickDocument(data, name, type);
     }
 
-    private static int pickDocument(byte[] wave) {
+    private static int pickDocument(byte[] export, String name, String type) {
         return onMain(() -> {
             Activity owner = activity.get();
             if (owner == null || !visible || owner.isFinishing()) return -UNAVAILABLE;
             if (DOCUMENT.get() != null) return -BUSY;
             if (importCode == 20000) importCode = 10001;
             int request = importCode++;
-            PendingDocument document = new PendingDocument(owner, request, wave);
+            PendingDocument document = new PendingDocument(owner, request, export);
             try {
-                Intent launch = wave == null
+                Intent launch = export == null
                         ? new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "text/*",
                                         "audio/*", "application/octet-stream"})
-                        : new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/wav")
-                                .putExtra(Intent.EXTRA_TITLE, "tunvi-invite.wav");
+                        : new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(type)
+                                .putExtra(Intent.EXTRA_TITLE, name);
                 launch.addCategory(Intent.CATEGORY_OPENABLE);
                 DOCUMENT.set(document);
                 owner.startActivityForResult(launch, request);
@@ -367,7 +390,7 @@ public final class AndroidHost {
     }
 
     private static void discardDocument(PendingDocument document) {
-        document.wave = null;
+        document.export = null;
         try {
             document.cancellation.cancel();
         } catch (RuntimeException ignored) {
@@ -463,14 +486,14 @@ public final class AndroidHost {
         final int requestCode;
         final CancellationSignal cancellation = new CancellationSignal();
         Future<?> work;
-        byte[] wave;
+        byte[] export;
         boolean returned;
         volatile byte[] result;
 
-        PendingDocument(Activity owner, int requestCode, byte[] wave) {
+        PendingDocument(Activity owner, int requestCode, byte[] export) {
             this.owner = new WeakReference<>(owner);
             this.requestCode = requestCode;
-            this.wave = wave;
+            this.export = export;
         }
     }
 }

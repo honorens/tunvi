@@ -2,6 +2,7 @@ package gui
 
 import (
 	"context"
+	"image"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -23,6 +24,12 @@ const sampleVPLink = "vless://00000000-0000-4000-8000-000000000000@vpn.example.c
 var secondLink = strings.Replace(sampleVPLink, "#tunvi-test", "#Second", 1)
 
 func cancelScan(context.Context) (profile.Profile, error) { return profile.Profile{}, context.Canceled }
+
+// idleCamera works, but there is nothing to see.
+func idleCamera(ctx context.Context, _ bool, _ func(*image.Gray)) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
 
 // waitForServer draws until the short pause after a scan is over.
 func waitForServer(t *testing.T, h *harness) {
@@ -57,26 +64,23 @@ func TestPastedLinkDoesNotConnect(t *testing.T) {
 }
 
 func TestVPNQRChoicesImportWithoutConnecting(t *testing.T) {
-	for _, camera := range []bool{false, true} {
-		name := "image"
-		if camera {
-			name = "camera"
+	for _, sound := range []bool{false, true} {
+		name := "file"
+		if sound {
+			name = "sound without a camera"
 		}
 		t.Run(name, func(t *testing.T) {
 			h, requests := newVPNHarness(t)
 			scan := func(context.Context) (profile.Profile, error) { return profile.Parse(sampleVPLink) }
-			if camera {
-				h.opts.ScanCamera = scan
+			if sound {
+				h.opts.ListenAudio = scan
+				openVPNFromWelcome(t, h)
 			} else {
 				h.opts.ScanFile = scan
-			}
-			openVPNFromWelcome(t, h)
-			if camera {
-				h.vpn.camera.Click()
-			} else {
+				openVPNFromWelcome(t, h)
 				h.vpn.file.Click()
+				h.frame()
 			}
-			h.frame()
 			waitForServer(t, h)
 			if h.vpn.cancelScan != nil {
 				t.Fatal("the scan is still running")
@@ -176,7 +180,7 @@ func TestServerSelectionUsesChosenProfile(t *testing.T) {
 func TestCancelQRRejectsLateResult(t *testing.T) {
 	h := newHarness(t, &fakeBackend{})
 	canceled, finish := make(chan struct{}), make(chan struct{})
-	h.opts.ScanCamera = func(ctx context.Context) (profile.Profile, error) {
+	h.opts.ScanFile = func(ctx context.Context) (profile.Profile, error) {
 		<-ctx.Done()
 		close(canceled)
 		<-finish
@@ -184,7 +188,7 @@ func TestCancelQRRejectsLateResult(t *testing.T) {
 	}
 	h.openImport(screenWelcome)
 	h.frame()
-	h.vpn.camera.Click()
+	h.vpn.file.Click()
 	h.frame()
 	if h.vpn.cancelScan == nil {
 		t.Fatal("missing pending scan")

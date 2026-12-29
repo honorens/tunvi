@@ -224,7 +224,9 @@ func (a *App) panelContent(gtx layout.Context, page screen) layout.Dimensions {
 	case screenConfirm:
 		glyph, name = fingerprintGlyph, "Is this your server?"
 	case screenDone, screenExternal:
-		glyph, name = qrGlyph, "Scan on another device"
+		glyph, name = devicesGlyph, "Connect another device"
+	case screenCode:
+		glyph, name = digitsGlyph, "Enter the digits"
 	case screenProblem:
 		glyph, name = alertGlyph, "The tunnel is blocked"
 	}

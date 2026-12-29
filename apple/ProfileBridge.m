@@ -141,7 +141,7 @@ static dispatch_queue_t DocumentQueue(void) {
 @property(nonatomic, copy) dispatch_block_t onDismiss;
 @property(nonatomic) BOOL finishing;
 @property(nonatomic) BOOL processing;
-- (void)begin:(NSData *)exportAudio;
+- (void)begin:(NSData *)exported name:(NSString *)name;
 - (void)finish:(TunviProfileCode)code data:(NSData *)data;
 @end
 
@@ -216,7 +216,7 @@ static BOOL DocumentWorkerBusy;
     [presenter presentViewController:picker animated:YES completion:nil];
 }
 
-- (void)begin:(NSData *)exportAudio {
+- (void)begin:(NSData *)exported name:(NSString *)name {
     UIWindowScene *scene = Presenter().viewIfLoaded.window.windowScene;
     if (scene == nil) {
         [self finish:TunviProfileUnavailable data:nil];
@@ -225,7 +225,7 @@ static BOOL DocumentWorkerBusy;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(sceneDisconnected:)
                                                name:UISceneDidDisconnectNotification object:scene];
     UIDocumentPickerViewController *picker;
-    if (exportAudio != nil) {
+    if (exported != nil) {
         NSFileManager *files = NSFileManager.defaultManager;
         NSURL *directory = [files.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
         if (![files createDirectoryAtURL:directory withIntermediateDirectories:NO attributes:nil error:NULL]) {
@@ -233,12 +233,12 @@ static BOOL DocumentWorkerBusy;
             return;
         }
         self.exportDirectory = directory;
-        NSURL *wav = [directory URLByAppendingPathComponent:@"Tunvi-invite.wav"];
-        if (![exportAudio writeToURL:wav options:NSDataWritingFileProtectionComplete error:NULL]) {
+        NSURL *file = [directory URLByAppendingPathComponent:name];
+        if (![exported writeToURL:file options:NSDataWritingFileProtectionComplete error:NULL]) {
             [self finish:TunviProfileStorageError data:nil];
             return;
         }
-        picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[wav] asCopy:YES];
+        picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[file] asCopy:YES];
     } else {
         picker = [[UIDocumentPickerViewController alloc]
             initForOpeningContentTypes:@[UTTypePNG, UTTypeJPEG, UTTypeWebP, UTTypeWAV, UTTypePlainText] asCopy:NO];
@@ -309,16 +309,18 @@ static BOOL DocumentWorkerBusy;
 
 @end
 
-void TunviProfileRequest(uint64_t requestID, int32_t op, const void *bytes, size_t length, TunviProfileCompletion completion) {
+void TunviProfileRequest(uint64_t requestID, int32_t op, const char *name, const void *bytes, size_t length,
+                         TunviProfileCompletion completion) {
     if (completion == NULL) {
         return;
     }
     @autoreleasepool {
-        if (length > (op == TunviProfileExportAudio ? MaxInviteBytes : TunviServersMaxBytes)) {
+        if (length > (op == TunviProfileExport ? MaxInviteBytes : TunviServersMaxBytes)) {
             Reply(completion, requestID, TunviProfileStorageError, nil);
             return;
         }
         NSData *data = [NSData dataWithBytes:bytes length:length];
+        NSString *fileName = name == NULL ? nil : @(name);
         if (op == TunviServersLoad || op == TunviServersSave) {
             static dispatch_queue_t queue;
             static dispatch_once_t once;
@@ -334,7 +336,7 @@ void TunviProfileRequest(uint64_t requestID, int32_t op, const void *bytes, size
                 NSString *copied = UIPasteboard.generalPasteboard.string;
                 NSData *paste = copied.length <= TunviServersMaxBytes ? [copied dataUsingEncoding:NSUTF8StringEncoding] : nil;
                 Reply(completion, requestID, TunviProfileOK, paste.length <= TunviServersMaxBytes ? paste : nil);
-            } else if (op != TunviProfileImport && op != TunviProfileExportAudio) {
+            } else if (op != TunviProfileImport && op != TunviProfileExport) {
                 Reply(completion, requestID, TunviProfileUnavailable, nil);
             } else if (ActivePicker != nil) {
                 Reply(completion, requestID, TunviProfileBusy, nil);
@@ -343,7 +345,7 @@ void TunviProfileRequest(uint64_t requestID, int32_t op, const void *bytes, size
                 picker.requestID = requestID;
                 picker.completion = completion;
                 ActivePicker = picker;
-                [picker begin:op == TunviProfileExportAudio ? data : nil];
+                [picker begin:op == TunviProfileExport ? data : nil name:fileName];
             }
         });
     }

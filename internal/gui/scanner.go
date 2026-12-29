@@ -26,15 +26,23 @@ type scanState uint8
 const (
 	viewfinder scanState = iota
 	permission
-	noCamera
+	noInput // neither a camera nor a microphone
 	paused
 	picking
 	pasting
 	validating
 	rejected
-	listening
+	listening // without a camera
 	audioPermission
-	noAudio
+)
+
+type audioState uint8
+
+const (
+	audioOff audioState = iota
+	audioLive
+	audioDenied
+	audioMissing
 )
 
 // ErrAudioPermission lets a native input distinguish denial from a missing
@@ -44,29 +52,28 @@ var ErrAudioPermission = errors.New("microphone permission required")
 // An encoded invitation can be larger than a raw profile.
 const maxPastedInvite = 2 * profile.MaxLinkBytes
 
+// The camera and the microphone work at the same time, so nobody has to know
+// which of them the other device needs.
 type scanner struct {
-	state     scanState
-	requested bool
-	resumeQR  bool
-	pasteTag  *pasteRequest
-	frames    chan paint.ImageOp
-	preview   paint.ImageOp
-	deadline  time.Time
-	candidate profile.Profile
+	state        scanState
+	capture      context.Context
+	cameraDenied bool
+	audio        audioState
+	pasteTag     *pasteRequest
+	frames       chan paint.ImageOp
+	preview      paint.ImageOp
+	deadline     time.Time
+	candidate    profile.Profile
 }
 
 func (s scanner) busy() bool {
 	return s.state == picking || s.state == pasting || s.state == validating
 }
 
-func (s scanner) audioMode() bool {
-	return s.state == listening || s.state == audioPermission || s.state == noAudio
-}
-
 func (a *App) openImport(from screen) {
 	a.vpn.importFrom = from
 	a.show(screenImport)
-	a.startCamera(false)
+	a.startScan()
 }
 
 func (a *App) clearImport() {
@@ -85,32 +92,30 @@ func (a *App) PauseCamera() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.screen == screenImport && (a.scanner.state == viewfinder || a.scanner.state == listening) {
-		a.clearImport()
-		a.scanner.state = paused
+		a.pauseScan()
 	}
-	if a.export.action == sharePlaying {
-		a.clearShare()
+	if a.export.action == &a.export.play {
+		a.stopShareAction()
 	}
 }
 
-func (a *App) startCamera(request bool) {
+func (a *App) pauseScan() {
 	a.clearImport()
-	a.scanner.requested = request
+	a.scanner.state = paused
+}
+
+// startScan opens the camera. The system shows one permission question at a
+// time, so the microphone follows with the first picture, or without a camera.
+func (a *App) startScan() {
+	ctx := a.beginScan()
 	if a.opts.Camera == nil {
-		if a.opts.ScanCamera != nil {
-			a.scanner.state = paused
-			if request {
-				a.scanProfile(a.opts.ScanCamera)
-			}
-		} else {
-			a.cameraUnavailable()
-		}
+		a.cameraEnded(camera.ErrUnavailable)
 		return
 	}
 	frames := make(chan paint.ImageOp, 1)
 	a.scanner.frames = frames
-	a.scanProfile(func(ctx context.Context) (profile.Profile, error) {
-		return camera.Scan(ctx, a.opts.Camera, request, func(frame *image.Gray) {
+	a.scan(ctx, func(ctx context.Context) (profile.Profile, error) {
+		return camera.Scan(ctx, a.opts.Camera, true, func(frame *image.Gray) {
 			if len(frames) == 0 && ctx.Err() == nil {
 				// Convert the preview off the UI thread. This channel belongs
 				// only to this attempt, including after a cancel and restart.
@@ -118,66 +123,106 @@ func (a *App) startCamera(request bool) {
 				a.opts.Invalidate()
 			}
 		})
-	})
+	}, a.cameraEnded)
 }
 
-func (a *App) cameraUnavailable() {
-	if a.opts.ListenAudio == nil {
-		a.scanner.state = noCamera
-		return
-	}
-	a.startAudio(false)
-}
-
-func (a *App) startAudio(resumeQR bool) {
-	if a.opts.ListenAudio == nil {
-		return
-	}
+func (a *App) beginScan() context.Context {
 	a.clearImport()
-	a.scanner.state, a.scanner.resumeQR = listening, resumeQR
-	a.scanProfile(a.opts.ListenAudio)
+	ctx, cancel := context.WithCancel(context.Background())
+	a.vpn.cancelScan, a.scanner.capture = cancel, ctx
+	return ctx
 }
 
-// The live stream and native picker share a single, cancelable import slot.
-func (a *App) scanProfile(scan func(context.Context) (profile.Profile, error)) {
-	ctx, cancel := context.WithCancel(context.Background())
-	a.vpn.cancelScan = cancel
+// scan runs one input. The first profile ends all inputs of the attempt.
+func (a *App) scan(ctx context.Context, read func(context.Context) (profile.Profile, error), ended func(error)) {
 	go func() {
-		p, err := scan(ctx)
+		p, err := read(ctx)
 		a.post(ctx, independentJob, func() {
-			if ctx.Err() != nil {
-				return
-			}
-			cancel()
-			a.vpn.cancelScan = nil
-			s := &a.scanner
-			s.frames, s.preview = nil, paint.ImageOp{}
 			switch {
-			case errors.Is(err, context.Canceled):
-				if s.state == picking {
-					a.startCamera(false)
-				} else {
-					s.state = paused
-				}
-			case errors.Is(err, camera.ErrPermission), errors.Is(err, vpn.CodePermissionDenied):
-				if s.requested && a.opts.ListenAudio != nil {
-					a.startAudio(false)
-				} else {
-					s.state = permission
-				}
-			case errors.Is(err, camera.ErrUnavailable):
-				a.cameraUnavailable()
-			case errors.Is(err, ErrAudioPermission):
-				s.state = audioPermission
-			case s.state == listening && err != nil:
-				s.state = noAudio
+			case ctx.Err() != nil:
 			case err != nil:
-				a.validateImport(profile.Profile{})
+				ended(err)
 			default:
 				a.validateImport(p)
 			}
 		})
 	}()
+}
+
+func (a *App) cameraEnded(err error) {
+	s := &a.scanner
+	s.frames, s.preview = nil, paint.ImageOp{}
+	switch {
+	case errors.Is(err, context.Canceled):
+		a.pauseScan()
+		return
+	case errors.Is(err, camera.ErrPermission):
+		s.cameraDenied = true
+	case !errors.Is(err, camera.ErrUnavailable):
+		a.validateImport(profile.Profile{})
+		return
+	}
+	s.state = listening
+	switch s.audio {
+	case audioOff:
+		a.startAudio()
+	case audioDenied, audioMissing:
+		a.withoutInput()
+	}
+}
+
+func (a *App) startAudio() {
+	if a.opts.ListenAudio == nil {
+		a.audioEnded(errNoAudio)
+		return
+	}
+	a.scanner.audio = audioLive
+	a.scan(a.scanner.capture, a.opts.ListenAudio, a.audioEnded)
+}
+
+var errNoAudio = errors.New("no microphone")
+
+func (a *App) audioEnded(err error) {
+	s := &a.scanner
+	switch {
+	case errors.Is(err, context.Canceled):
+		s.audio = audioOff // starts again with the next picture
+		if s.state == listening {
+			a.pauseScan()
+		}
+		return
+	case errors.Is(err, ErrAudioPermission):
+		s.audio = audioDenied
+	default:
+		s.audio = audioMissing
+	}
+	if s.state == listening {
+		a.withoutInput()
+	}
+}
+
+func (a *App) withoutInput() {
+	state := noInput
+	switch s := a.scanner; {
+	case s.cameraDenied:
+		state = permission
+	case s.audio == audioDenied:
+		state = audioPermission
+	}
+	a.clearImport()
+	a.scanner.state = state
+}
+
+func (a *App) pickFile() {
+	ctx := a.beginScan()
+	a.scanner.state = picking
+	a.scan(ctx, a.opts.ScanFile, func(err error) {
+		if errors.Is(err, context.Canceled) {
+			a.startScan()
+		} else {
+			a.validateImport(profile.Profile{})
+		}
+	})
 }
 
 // ImportProfile receives a validated profile from a system link activation.
@@ -274,11 +319,14 @@ func (a *App) updateImport(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{At: s.deadline})
 	case rejected:
 		if !gtx.Now.Before(s.deadline) {
-			a.startCamera(false)
+			a.startScan()
 		}
 	case viewfinder:
 		select {
 		case s.preview = <-s.frames:
+			if s.audio == audioOff {
+				a.startAudio()
+			}
 		default:
 		}
 	}
@@ -291,9 +339,7 @@ func (a *App) updateImport(gtx layout.Context) {
 	}
 	switch {
 	case a.opts.ScanFile != nil && v.file.Clicked(gtx):
-		a.clearImport()
-		s.state = picking
-		a.scanProfile(a.opts.ScanFile)
+		a.pickFile()
 	case paste:
 		a.clearImport()
 		s.state, s.deadline = pasting, gtx.Now.Add(5*time.Second)
@@ -308,19 +354,13 @@ func (a *App) updateImport(gtx layout.Context) {
 				a.validateImport(pastedInvite(value))
 			}
 		})
-	case a.opts.ListenAudio != nil && v.microphone.Clicked(gtx):
-		switch {
-		case s.audioMode() && s.resumeQR:
-			a.startCamera(false)
-		case s.audioMode():
-			a.clearImport()
-			a.scanner.state = paused
-		default:
-			a.startAudio(s.state == viewfinder || s.state == permission)
+	case v.digits.Clicked(gtx):
+		a.openCode()
+	case v.scan.Clicked(gtx):
+		if s.state == noInput {
+			a.openCode()
+		} else {
+			a.startScan()
 		}
-	case v.audioRetry.Clicked(gtx) && (s.state == audioPermission || s.state == noAudio):
-		a.startAudio(s.resumeQR)
-	case v.camera.Clicked(gtx):
-		a.startCamera(true)
 	}
 }

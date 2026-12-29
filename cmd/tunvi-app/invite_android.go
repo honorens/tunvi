@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/netip"
+	"strings"
 	"time"
 
 	"git.wow.st/gmp/jni"
@@ -17,7 +19,7 @@ import (
 const (
 	androidCapture = "Lapp/tunvi/InviteAudio$Capture;"
 	androidPlayer  = "Lapp/tunvi/InviteAudio$Playback;"
-	androidMaxWAV  = 16 << 20 // Native document bound.
+	androidMaxFile = 16 << 20 // Native document bound.
 )
 
 var (
@@ -37,11 +39,11 @@ func (d *androidDriver) scanFile(ctx context.Context) (profile.Profile, error) {
 	return invite.Read(bytes.NewReader(data))
 }
 
-func (d *androidDriver) saveAudio(ctx context.Context, wave []byte) error {
-	if len(wave) == 0 || len(wave) > androidMaxWAV {
+func (d *androidDriver) saveFile(ctx context.Context, file invite.File) error {
+	if len(file.Data) == 0 || len(file.Data) > androidMaxFile {
 		return errAndroidInviteFile
 	}
-	request, err := d.call(ctx, "saveWave", "([B)I", wave)
+	request, err := d.call(ctx, "saveFile", "([BLjava/lang/String;Ljava/lang/String;)I", file.Data, file.Name, file.Type)
 	if err != nil {
 		return err
 	}
@@ -50,6 +52,20 @@ func (d *androidDriver) saveAudio(ctx context.Context, wave []byte) error {
 		return errAndroidInviteFile
 	}
 	return err
+}
+
+func (d *androidDriver) networks() []netip.Prefix {
+	data, err := d.bytes(context.Background(), "localNetworks", "()[B")
+	if err != nil {
+		return nil
+	}
+	var prefixes []netip.Prefix
+	for line := range strings.Lines(string(data)) {
+		if prefix, err := netip.ParsePrefix(strings.TrimSpace(line)); err == nil {
+			prefixes = append(prefixes, prefix)
+		}
+	}
+	return prefixes
 }
 
 func (d *androidDriver) waitDocument(ctx context.Context, request int) ([]byte, error) {
@@ -198,7 +214,7 @@ func (d *androidDriver) playAudio(ctx context.Context, wave []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(wave) == 0 || len(wave) > androidMaxWAV {
+	if len(wave) == 0 || len(wave) > androidMaxFile {
 		return errAndroidAudio
 	}
 	handle, err := d.startAudio("startPlayback", "[B", "stopPlayback", androidPlayer,

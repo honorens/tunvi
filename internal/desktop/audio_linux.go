@@ -49,8 +49,9 @@ static int open_pcm(snd_pcm_t **p, int capture, unsigned rate) {
 	// SND_PCM_STREAM_{PLAYBACK,CAPTURE}, SND_PCM_NONBLOCK.
 	int err = alsa_open(p, "default", capture, 1);
 	if (err < 0) return err;
-	// SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED.
-	err = alsa_set_params(*p, 2, 3, 1, rate, 1, 80000);
+	// SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED. Capture gets half
+	// a second of latency: a late read must not lose samples.
+	err = alsa_set_params(*p, 2, 3, 1, rate, 1, capture ? 500000 : 80000);
 	if (!err && capture) err = alsa_start(*p);
 	if (err < 0) {
 		alsa_close(*p);

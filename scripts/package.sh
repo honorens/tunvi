@@ -52,7 +52,7 @@ case "${1:-}" in
       # shellcheck source=macos/signing.sh
       source macos/signing.sh
       plutil -replace CFBundlePackageType -string APPL "$app/Contents/Info.plist"
-      set_capture_usage "$app/Contents/Info.plist"
+      set_usage_descriptions "$app/Contents/Info.plist"
       codesign --force --options runtime --entitlements macos/Portable.entitlements --sign "${MACOS_IDENTITY:--}" "$app"
       codesign --verify --strict "$app"
     fi

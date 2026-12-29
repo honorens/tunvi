@@ -49,7 +49,7 @@ var (
 func configureAudio(opts *gui.Options) {
 	opts.ListenAudio = listenAppleAudio
 	opts.PlayAudio = playAppleAudio
-	opts.SaveAudio = saveAppleAudio
+	opts.SaveFile = saveAppleFile
 }
 
 func acquireAppleOperation(ctx context.Context, gate chan struct{}) error {

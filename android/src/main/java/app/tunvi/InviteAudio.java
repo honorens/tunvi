@@ -152,7 +152,8 @@ final class InviteAudio {
                             ? MediaRecorder.AudioSource.UNPROCESSED : MediaRecorder.AudioSource.VOICE_RECOGNITION;
             recorder = new AudioRecord(source, input.sampleRate,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                    Math.max(minBuffer, samples.length * 2 * 4));
+                    // Half a second: a late read must not lose samples.
+                    Math.max(minBuffer, input.sampleRate));
             if (recorder.getState() != AudioRecord.STATE_INITIALIZED || input.canceled) return;
             recorder.startRecording();
             if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) return;

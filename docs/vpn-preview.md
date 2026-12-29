@@ -40,7 +40,7 @@ and app identifier prefix. See [development setup](development.md#ios--ipados-bu
 ## Connecting
 
 On the completed setup screen, the power icon uses the link just issued by
-the installer. For a server set up elsewhere, press the QR symbol, scan a code or
+the installer. For a server set up elsewhere, press the plus, scan a code or
 paste the link, then press power. Importing does not run SSH or start a VPN.
 Treat the source link and QR as credentials.
 

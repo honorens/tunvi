@@ -2,14 +2,15 @@ package main
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../apple
+#include <stdlib.h>
 #include "TunviProfile.h"
 
 extern void tunviProfileReply(uint64_t id, int32_t code, void *bytes, size_t length);
 static inline void tunviProfileCallback(uint64_t id, int32_t code, const void *bytes, size_t length) {
 	tunviProfileReply(id, code, (void *)bytes, length);
 }
-static inline void tunviIOSProfileRequest(uint64_t id, int32_t op, const void *bytes, size_t length) {
-	TunviProfileRequest(id, op, bytes, length, tunviProfileCallback);
+static inline void tunviIOSProfileRequest(uint64_t id, int32_t op, const char *name, const void *bytes, size_t length) {
+	TunviProfileRequest(id, op, name, bytes, length, tunviProfileCallback);
 }
 */
 import "C"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/honorens/tunvi/internal/gui"
 	"github.com/honorens/tunvi/internal/invite"
+	"github.com/honorens/tunvi/internal/nearby"
 	"github.com/honorens/tunvi/internal/vpn"
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
@@ -39,6 +41,7 @@ func configureVPN(opts *gui.Options) {
 	opts.Camera = liveCamera
 	opts.ReadClipboard = readAppleClipboard
 	configureAudio(opts)
+	configureNearby(opts, nearby.Interfaces)
 }
 
 type appleProfileReply struct {
@@ -79,11 +82,10 @@ func scanAppleFile(ctx context.Context) (profile.Profile, error) {
 	return p, err
 }
 
-func saveAppleAudio(ctx context.Context, wav []byte) error {
-	if len(wav) == 0 {
-		return errAppleAudio
-	}
-	_, err := iosProfileRequest(ctx, C.TunviProfileExportAudio, wav)
+func saveAppleFile(ctx context.Context, file invite.File) error {
+	name := C.CString(file.Name)
+	defer C.free(unsafe.Pointer(name))
+	_, err := iosNamedRequest(ctx, C.TunviProfileExport, name, file.Data)
 	return err
 }
 
@@ -95,8 +97,12 @@ func readAppleClipboard(ctx context.Context) (string, error) {
 }
 
 func iosProfileRequest(ctx context.Context, op C.int32_t, data []byte) ([]byte, error) {
+	return iosNamedRequest(ctx, op, nil, data)
+}
+
+func iosNamedRequest(ctx context.Context, op C.int32_t, name *C.char, data []byte) ([]byte, error) {
 	limit := 10 * time.Second
-	if op == C.TunviProfileImport || op == C.TunviClipboardRead || op == C.TunviProfileExportAudio {
+	if op == C.TunviProfileImport || op == C.TunviClipboardRead || op == C.TunviProfileExport {
 		limit = 2 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
@@ -108,7 +114,7 @@ func iosProfileRequest(ctx context.Context, op C.int32_t, data []byte) ([]byte, 
 	ch := make(chan appleProfileReply, 1)
 	appleProfiles.waiting.Store(id, ch)
 	defer appleProfiles.waiting.Delete(id)
-	C.tunviIOSProfileRequest(C.uint64_t(id), op, unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data)))
+	C.tunviIOSProfileRequest(C.uint64_t(id), op, name, unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data)))
 	select {
 	case reply := <-ch:
 		if err := ctx.Err(); err != nil {

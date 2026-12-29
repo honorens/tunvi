@@ -37,7 +37,6 @@ func TestImportBackdropStopsCapture(t *testing.T) {
 			if tc.state == viewfinder {
 				h.opts.Camera = func(ctx context.Context, _ bool, _ func(*image.Gray)) error { return capture(ctx) }
 			} else {
-				h.opts.ScanCamera = cancelScan
 				h.opts.ListenAudio = func(ctx context.Context) (profile.Profile, error) {
 					return profile.Profile{}, capture(ctx)
 				}
@@ -60,16 +59,13 @@ func TestImportBackdropStopsCapture(t *testing.T) {
 				h.router.Queue(pointer.Event{Kind: pointer.Release, Source: tc.source, PointerID: id, Position: at})
 				h.frame()
 			}
-			if tc.state == listening {
-				tap(f32.Pt(200, 750))
-			}
 			select {
 			case <-started:
 			case <-time.After(3 * time.Second):
 				t.Fatal("capture never started")
 			}
 			if h.screen != screenImport || h.scanner.state != tc.state {
-				t.Fatal("scanner or microphone button was intercepted by the backdrop")
+				t.Fatal("scanner was intercepted by the backdrop")
 			}
 			tap(f32.Pt(200, 400))
 			if h.screen != screenImport || h.scanner.state != tc.state {

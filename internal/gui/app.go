@@ -25,6 +25,7 @@ import (
 	"github.com/honorens/tunvi/internal/camera"
 	"github.com/honorens/tunvi/internal/clients"
 	"github.com/honorens/tunvi/internal/deploy"
+	"github.com/honorens/tunvi/internal/invite"
 	"github.com/honorens/tunvi/internal/vpn"
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
@@ -48,11 +49,14 @@ type Options struct {
 	Camera      camera.Stream
 	ListenAudio func(context.Context) (profile.Profile, error)
 	PlayAudio   func(context.Context, []byte) error
-	SaveAudio   func(context.Context, []byte) error
+	SaveFile    func(context.Context, invite.File) error
+	// SendNearby gives a profile to a device in the local network that knows
+	// the code passed to show. It is nil where the system does not let the app
+	// wait for connections. ReceiveNearby looks for the device with a code.
+	SendNearby    func(ctx context.Context, p profile.Profile, show func(code string)) error
+	ReceiveNearby func(ctx context.Context, code string) (profile.Profile, error)
 	// ReadClipboard replaces the clipboard of Gio where that is not usable.
 	ReadClipboard func(context.Context) (string, error)
-	// Optional single-shot capture for hosts without a live stream.
-	ScanCamera func(context.Context) (profile.Profile, error)
 	// Language is the device locale used when the preference is Automatic.
 	// PreferencesPath stores only visual preferences, never profiles.
 	Language        string
@@ -77,6 +81,7 @@ const (
 	screenImport
 	screenServers
 	screenPreferences
+	screenCode
 )
 
 func (s screen) panel() bool {
@@ -99,7 +104,8 @@ type App struct {
 	sheet   sheet
 	dial    dial
 	scanner scanner
-	export  shareAudio
+	export  sharing
+	code    codeEntry
 	updates chan func()
 	prefs   preferences
 	lang    string
@@ -204,6 +210,9 @@ func (a *App) show(s screen) {
 		if a.screen == screenImport {
 			a.clearImport()
 		}
+		if a.screen == screenCode {
+			a.clearCode()
+		}
 		if a.screen == screenDone || a.screen == screenExternal {
 			a.clearShare()
 		}
@@ -225,6 +234,7 @@ func (a *App) Close() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.clearImport()
+	a.clearCode()
 	a.clearShare()
 	if a.cancel != nil {
 		a.cancel()
@@ -395,6 +405,8 @@ func (a *App) parent(s screen) (screen, bool) {
 		return screenForm, true
 	case screenServerSettings:
 		return screenOptions, true
+	case screenCode:
+		return screenImport, true
 	case screenExternal:
 		return screenServers, a.vpn.importFrom == screenServers
 	}
@@ -407,6 +419,8 @@ func (a *App) goBack() {
 		// Running work is only stopped with the Cancel button, not by accident.
 	case screenImport:
 		a.show(a.vpn.importFrom)
+	case screenCode:
+		a.openImport(a.vpn.importFrom)
 	default:
 		a.vpn.exportQR = paint.ImageOp{}
 		page, _ := a.parent(a.screen)
@@ -485,6 +499,9 @@ func (a *App) update(gtx layout.Context) {
 	}
 	if a.screen == screenPreferences {
 		a.updatePreferences(gtx)
+	}
+	if a.screen == screenCode {
+		a.updateCode(gtx)
 	}
 	if a.screen == screenOptions {
 		if a.updateInput(gtx, &a.user) {

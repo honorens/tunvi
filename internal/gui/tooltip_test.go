@@ -13,7 +13,7 @@ import (
 func TestTooltipFollowsCurrentControlAfterServerSheet(t *testing.T) {
 	h := newHarness(t, &fakeBackend{})
 	t.Cleanup(h.Close)
-	h.opts.ScanCamera, h.opts.ScanFile = cancelScan, cancelScan
+	h.opts.Camera, h.opts.ScanFile = idleCamera, cancelScan
 	h.show(screenWelcome)
 	h.sheet.since = time.Time{}
 	h.frame()
@@ -51,9 +51,9 @@ func TestTooltipFollowsCurrentControlAfterServerSheet(t *testing.T) {
 	h.sheet.since = time.Time{}
 	h.frame()
 	h.frame()
-	click(button("Import QR code"))
+	click(button("Add a connection"))
 	if h.screen != screenImport {
-		t.Fatal("QR button did not open the scanner")
+		t.Fatal("the add button did not open the scanner")
 	}
 	h.sheet.since = time.Time{}
 	h.frame()

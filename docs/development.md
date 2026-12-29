@@ -35,7 +35,13 @@ to `internal/camera`, which decodes the viewfinder crop in memory. The preview, 
 and clipboard all share the same profile validator. Live captures are not stored or uploaded.
 
 `internal/invite` decodes connection files and a shared PCM WAV format. Native hosts
-record at 48 kHz mono; the app does not need the microphone for file import. The
+record at 48 kHz mono; the app does not need the microphone for file import. The sound
+format is described in `modem.go`; its tests simulate speakers, clocks, noise, and echoes. `digits.go`
+packs a profile into decimal digits with a check in every step.
+`internal/nearby` hands a profile over in the local network: the sender listens on one TCP port,
+the receiver tries the addresses of its own network, and both prove the six digits with CPace, so a
+code cannot be guessed offline. The sender replaces a code after five wrong ones. Windows only receives,
+because listening would open a firewall question. The
 invitation landing page in `site/open` is served by `pages.yml`; the access link is
 in the URL fragment, not sent in the HTTP request. The browser opens the native
 `tunvi://` handler only after a tap. To test the page: `node --test site/open/open.test.cjs`.

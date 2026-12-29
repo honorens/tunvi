@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"image"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/honorens/tunvi/internal/clients"
 	"github.com/honorens/tunvi/internal/deploy"
+	"github.com/honorens/tunvi/internal/invite"
+	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
 var screenshots = flag.String("screenshots", "", "write every screen as a PNG file to this `directory`")
@@ -38,7 +41,7 @@ func scenes() []scene {
 	}
 	result := deploy.Result{
 		Domain: "vpn.example.com",
-		Link:   "vless://00000000-0000-4000-8000-000000000000@vpn.example.com:443?encryption=example&flow=xtls-rprx-vision&type=xhttp&path=%2Fexample%2F&security=tls#example",
+		Link:   sampleVPLink,
 	}
 	form := func(a *App) error {
 		a.show(screenForm)
@@ -65,6 +68,17 @@ func scenes() []scene {
 		{name: "servers-phone", phone: true, setup: servers},
 		{name: "settings", setup: settings},
 		{name: "settings-phone", phone: true, setup: settings},
+		{name: "share-code", setup: share(func(s *sharing) { s.tab, s.code = shareDigits, "482915" })},
+		{name: "share-code-phone", phone: true, setup: share(func(s *sharing) { s.tab, s.code = shareDigits, "482915" })},
+		{name: "share-digits-phone", phone: true, setup: share(func(s *sharing) { s.tab, s.long, s.step = shareDigits, true, 2 })},
+		{name: "share-sound-phone", phone: true, setup: share(func(s *sharing) { s.tab = shareSound })},
+		{name: "share-file-phone", phone: true, setup: share(func(s *sharing) { s.tab = shareFiles })},
+		{name: "import-phone", phone: true, setup: func(a *App) error {
+			a.openImport(screenWelcome)
+			return nil
+		}},
+		{name: "code", setup: enterCode},
+		{name: "code-phone", phone: true, setup: enterCode},
 		{name: "work", setup: work},
 		{name: "work-phone", phone: true, setup: work},
 		{name: "done", setup: func(a *App) error { return a.finish(&result) }},
@@ -86,6 +100,30 @@ func servers(a *App) error {
 	a.vpn.add(parsedProfile(sampleVPLink), true)
 	a.vpn.add(parsedProfile(secondLink), false)
 	a.show(screenServers)
+	return nil
+}
+
+func share(choose func(*sharing)) func(*App) error {
+	return func(a *App) error {
+		a.vpn.add(parsedProfile(sampleVPLink), true)
+		a.openExternal(screenServers)
+		choose(&a.export)
+		a.export.cancelCode = func() {} // the example code stays
+		return nil
+	}
+}
+
+func enterCode(a *App) error {
+	a.vpn.importFrom = screenWelcome
+	a.openCode()
+	steps, err := invite.Digits(parsedProfile(sampleVPLink))
+	if err != nil {
+		return err
+	}
+	for _, step := range steps[:3] {
+		a.addStep(step)
+	}
+	a.code.field.SetText(steps[3][:11])
 	return nil
 }
 
@@ -112,9 +150,12 @@ func (s scene) render() (*image.RGBA, error) {
 		goos = "android"
 	}
 	opts := Options{Phone: s.phone, Clients: clients.For(goos, "amd64"), ScanFile: cancelScan, Now: func() time.Time { return now }}
-	if s.phone {
-		opts.ScanCamera = cancelScan
+	opts.SendNearby = func(ctx context.Context, _ profile.Profile, show func(string)) error {
+		<-ctx.Done()
+		return ctx.Err()
 	}
+	opts.PlayAudio = func(context.Context, []byte) error { return nil }
+	opts.SaveFile = func(context.Context, invite.File) error { return nil }
 	a, err := New(nil, opts)
 	if err != nil {
 		return nil, err
@@ -130,8 +171,10 @@ func (s scene) render() (*image.RGBA, error) {
 	defer w.Release()
 	var ops op.Ops
 	var router input.Router
-	// The second frame has settled state, such as scroll positions.
+	// The second frame has settled state, such as scroll positions, and comes
+	// after the opening animations.
 	for range 2 {
+		now = now.Add(time.Second)
 		ops.Reset()
 		gtx := layout.Context{
 			Ops: &ops, Now: now, Source: router.Source(),

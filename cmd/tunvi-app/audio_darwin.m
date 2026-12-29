@@ -61,8 +61,10 @@ static BOOL InstallInputTap(AVAudioInputNode *input, double sampleRate, AVAudioN
 #if TARGET_OS_IOS
     if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return NO;
     AVAudioSession *session = AVAudioSession.sharedInstance;
+    // Measurement mode turns off voice processing, which would suppress the tones as noise.
     if (![session setCategory:recording ? AVAudioSessionCategoryRecord : AVAudioSessionCategoryPlayback
-                  withOptions:0 error:NULL] || ![session setActive:YES error:NULL]) return NO;
+                         mode:recording ? AVAudioSessionModeMeasurement : AVAudioSessionModeDefault
+                      options:0 error:NULL] || ![session setActive:YES error:NULL]) return NO;
     self.sessionActive = YES;
     NSNotificationCenter *notes = NSNotificationCenter.defaultCenter;
     [notes addObserver:self selector:@selector(interrupted:) name:AVAudioSessionInterruptionNotification object:session];
@@ -280,9 +282,10 @@ static NSSavePanel *ActiveSavePanel;
 static uint64_t ActiveSaveID;
 static _Atomic uint64_t RequestedSave;
 
-void TunviAudioSave(uint64_t requestID, const void *wav, size_t length, TunviAudioCompletion completion) {
+void TunviFileSave(uint64_t requestID, const char *name, const void *bytes, size_t length, TunviAudioCompletion completion) {
     @autoreleasepool {
-        NSData *data = [NSData dataWithBytes:wav length:length];
+        NSData *data = [NSData dataWithBytes:bytes length:length];
+        NSString *fileName = @(name);
         atomic_store(&RequestedSave, requestID);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (requestID != atomic_load(&RequestedSave)) return;
@@ -292,14 +295,15 @@ void TunviAudioSave(uint64_t requestID, const void *wav, size_t length, TunviAud
             }
             NSSavePanel *panel = [NSSavePanel savePanel];
             if (@available(macOS 11, *)) {
-                panel.allowedContentTypes = @[UTTypeWAV];
+                UTType *type = [UTType typeWithFilenameExtension:fileName.pathExtension];
+                if (type != nil) panel.allowedContentTypes = @[type];
             } else {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-                panel.allowedFileTypes = @[@"wav"];
+                panel.allowedFileTypes = @[fileName.pathExtension];
 #pragma clang diagnostic pop
             }
-            panel.nameFieldStringValue = @"Tunvi-invite.wav";
+            panel.nameFieldStringValue = fileName;
             ActiveSavePanel = panel;
             ActiveSaveID = requestID;
             [panel beginSheetModalForWindow:NSApp.keyWindow completionHandler:^(NSModalResponse result) {
@@ -323,7 +327,7 @@ void TunviAudioSave(uint64_t requestID, const void *wav, size_t length, TunviAud
     }
 }
 
-void TunviAudioCancelSave(uint64_t requestID) {
+void TunviFileCancelSave(uint64_t requestID) {
     uint64_t expected = requestID;
     atomic_compare_exchange_strong(&RequestedSave, &expected, 0);
     dispatch_async(dispatch_get_main_queue(), ^{

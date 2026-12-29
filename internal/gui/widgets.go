@@ -121,6 +121,7 @@ type control struct {
 	name     string
 	glyph    inputGlyph
 	text     bool // shows the name next to the icon, not only while hovering
+	caption  bool // shows the name under the icon
 	primary  bool
 	selected bool
 	danger   bool
@@ -131,7 +132,11 @@ func (a *App) controls(items ...control) layout.Widget {
 		children := make([]layout.FlexChild, 0, len(items))
 		for _, item := range items {
 			children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return a.button(gtx, item, gtx.Dp(56), false)
+				height := gtx.Dp(56)
+				if item.caption {
+					height = gtx.Dp(68)
+				}
+				return a.button(gtx, item, height, false)
 			}))
 		}
 		return layout.Flex{Gap: gtx.Dp(10)}.Layout(gtx, children...)
@@ -196,7 +201,9 @@ func (a *App) button(gtx layout.Context, item control, height int, round bool) l
 				}
 			}
 		}
-		if item.text {
+		if item.caption {
+			a.underlined(gtx, item, n, ink)
+		} else if item.text {
 			a.captioned(gtx, item, n, ink)
 		} else {
 			glyphAt(gtx, size.Div(2), n, item.glyph, ink)
@@ -207,6 +214,17 @@ func (a *App) button(gtx layout.Context, item control, height int, round bool) l
 		return render(gtx)
 	}
 	return item.click.Layout(gtx, render)
+}
+
+// underlined puts the name under the icon, for a choice between equal ways.
+func (a *App) underlined(gtx layout.Context, item control, side int, ink color.NRGBA) {
+	size := gtx.Constraints.Max
+	glyphAt(gtx, image.Pt(size.X/2, gtx.Dp(25)), side, item.glyph, ink)
+	defer op.Offset(image.Pt(gtx.Dp(2), gtx.Dp(43))).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Constraints{Max: image.Pt(max(0, size.X-gtx.Dp(4)), size.Y)}
+	l := label(a.theme, 12, a.tr(item.name))
+	l.Color, l.MaxLines = ink, 1
+	centered(l)(gtx)
 }
 
 // captioned centers the icon together with its name.
@@ -280,6 +298,7 @@ type field struct {
 	label, placeholder, help string
 	problem                  string
 	mono                     bool
+	large                    bool // digits that are compared with another screen
 	glyph                    inputGlyph
 	paste                    widget.Clickable
 	pasteLimit               int
@@ -347,6 +366,10 @@ func (a *App) input(gtx layout.Context, f *field) layout.Dimensions {
 						e.TextSize, e.HintColor, e.SelectionColor = 17, p.muted, alpha(p.accent, 0x60)
 						if f.mono {
 							e.TextSize, e.Font.Typeface = 14, overpassMono+", "+e.Font.Typeface
+						}
+						if f.large {
+							gtx.Locale = digitLocale
+							e.TextSize, e.Font.Typeface = min(28, digitSize(gtx, len(groupDigits("000000000000")))), overpassMono+", "+e.Font.Typeface
 						}
 						if !f.SingleLine {
 							gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Sp(88))

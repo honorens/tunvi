@@ -42,7 +42,8 @@ func configureVPN(opts *gui.Options) {
 	opts.Camera = d.camera
 	opts.ListenAudio = d.listenAudio
 	opts.PlayAudio = d.playAudio
-	opts.SaveAudio = d.saveAudio
+	opts.SaveFile = d.saveFile
+	configureNearby(opts, d.networks)
 }
 
 func (d *androidDriver) Query(ctx context.Context) (vpn.SystemSnapshot, error) {

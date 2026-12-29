@@ -188,7 +188,7 @@ func ListenAudio(ctx context.Context) (_ profile.Profile, err error) {
 		return profile.Profile{}, err
 	}
 	defer func() { err = errors.Join(err, d.close()) }()
-	for range 4 {
+	for range 25 { // Half a second: a late read must not lose samples.
 		b, err := d.buffer(invite.SampleRate * 2 / 50) // 20 ms of PCM
 		if err != nil {
 			return profile.Profile{}, err

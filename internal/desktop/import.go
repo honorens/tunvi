@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ncruces/zenity"
 
@@ -64,15 +65,16 @@ func (r cancelReader) Read(p []byte) (int, error) {
 	return r.src.Read(p)
 }
 
-// SaveAudio exports the complete generated WAV using the native save dialog.
-// Files contain credentials, so use private permissions where supported.
-func SaveAudio(ctx context.Context, wav []byte) error {
-	path, err := zenity.SelectFileSave(zenity.Context(ctx), zenity.ConfirmOverwrite(),
-		zenity.Filename("Tunvi.wav"), zenity.FileFilter{Name: "WAV", Patterns: []string{"*.wav"}, CaseFold: true})
+// SaveInvite exports a file using the native save dialog. It contains
+// credentials, so use private permissions where supported.
+func SaveInvite(ctx context.Context, file invite.File) error {
+	extension := filepath.Ext(file.Name)
+	path, err := zenity.SelectFileSave(zenity.Context(ctx), zenity.ConfirmOverwrite(), zenity.Filename(file.Name),
+		zenity.FileFilter{Name: strings.ToUpper(extension[1:]), Patterns: []string{"*" + extension}, CaseFold: true})
 	if err := dialogError(ctx, err); err != nil {
 		return err
 	}
-	return replaceFile(ctx, path, wav, 0o600)
+	return replaceFile(ctx, path, file.Data, 0o600)
 }
 
 func dialogError(ctx context.Context, err error) error {

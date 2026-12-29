@@ -5,17 +5,24 @@
 Tap the invitation in your chat, then tap **Open in Tunvi**. If your chat's built-in
 browser won't open the app, use its **Open in browser** menu and try again.
 
-For other ways to import, tap the large QR symbol in Tunvi. If you already have
-a profile, open the server stack at the top left and select its QR button:
+For other ways to import, tap the large plus in Tunvi. If you already have
+a server, open the server stack at the top left and tap the plus there. Tunvi asks
+for the camera and then for the microphone, and uses both at once:
 
-- **QR code:** Point the camera at the code. If asked, tap the lens to allow the camera.
+- **QR code:** Point the camera at the code.
 - **File:** Tap the folder at the bottom left. Choose a saved QR image (PNG, JPEG or
   WebP), a Tunvi recording (WAV), or a text file containing a single invitation or
   raw server link. No camera or microphone is needed to open a file.
-- **Sound from a nearby device:** Tap the microphone at the bottom and allow access
-  if asked. Tunvi switches to the microphone if it cannot find a camera. Ask the sender
-  to press play in Tunvi. Keep their speaker near your microphone until the import
-  finishes. If it doesn't arrive, turn up the speaker a little and play it again.
+- **Sound from a nearby device:** Ask the sender to play the sound in Tunvi. There is
+  nothing to tap on this side; without a camera Tunvi only listens. The sound lasts about
+  five seconds. Keep their speaker near your microphone until it ends. If it doesn't arrive,
+  turn up the speaker a little and play it again. Both devices need the same version of Tunvi.
+- **Digits:** Tap the dots at the bottom, or in the middle on a computer without a camera
+  and microphone. Type the digits that the other device shows:
+  - *Six digits* work while both devices are in the same Wi-Fi or wired network, or one uses
+    the hotspot of the other. They don't need the internet. Turn off the VPN on both devices first.
+  - *Longer digits* work without any network. They come in short steps, and Tunvi checks each
+    step before the next one. This takes a few minutes.
 - **Copied link:** Tap the paste button at the bottom right (Ctrl+V or ⌘V on desktop).
 
 To close the scanner and stop the camera or microphone, use the close button or
@@ -27,15 +34,22 @@ A green lock indicates a verified connection. Press power again to disconnect.
 
 ## Share a connection
 
-Open the server stack, select the server, then tap its QR icon. Use the chain icon to
-copy an invitation for a private chat, the play icon to send sound to a nearby device,
-or the download icon to save the sound as a WAV file. Send the WAV as a **file**, not
-as a voice message: a messenger may change the sound when it compresses a voice message.
+Open the server stack, select the server, then tap the icon with two devices. Choose a way
+below; the other device has the same symbols:
+
+- **QR code** for a camera.
+- **Digits** for a keyboard. Keep the six digits on the screen until the other device has the
+  connection; they stop working when you leave. If they don't work, or if this device runs
+  Windows, use the longer digits: tap **Another way** and then the arrow after each step.
+- **Sound** for a microphone nearby.
+- **File** to copy an invitation for a private chat, or to save it as a picture, a sound or a
+  text file, for example on a USB stick. Send the sound as a **file**, not as a voice message:
+  a messenger may change the sound when it compresses a voice message. Delete the files afterwards.
 
 Swipe right for servers or left for settings on touch devices. On desktop, use the
 top-left stack and top-right gear. In the server list, select a server to use it. While
-connected, choosing another one moves the connection there. The selected server has a QR
-symbol to share it and a bin to remove it; tap the check mark that replaces the bin to
+connected, choosing another one moves the connection there. The selected server has two
+devices to share it and a bin to remove it; tap the check mark that replaces the bin to
 confirm. The list is saved, encrypted with a key from the credential store of the device.
 Settings control theme, motion and language. Hold the mouse over an icon to see its name.
 
@@ -66,8 +80,8 @@ The [native client notes](vpn-preview.md) explain the differences between packag
 ```
 
 > [!IMPORTANT]
-> The invitation, QR code, and sound all contain the server key. They do not expire
-> and anyone who receives a copy can use the server. Share only with someone you trust.
+> The invitation, QR code, sound, files, and longer digits all contain the server key. They do
+> not expire and anyone who receives a copy can use the server. Share only with someone you trust.
 > Lost a phone? Create a new link (**Replace the existing setup** in the app, or `-new-link`); every
 > device then needs the new one.
 

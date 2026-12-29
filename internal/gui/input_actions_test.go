@@ -152,7 +152,7 @@ func TestDashboardFitsLandscape(t *testing.T) {
 		h.router.Frame(&h.ops)
 	}
 	nodes := h.router.AppendSemantics(nil)
-	for _, name := range []string{"Открыть QR-код", "Серверы", "Настройки"} {
+	for _, name := range []string{"Добавить подключение", "Серверы", "Настройки"} {
 		found := false
 		for _, node := range nodes {
 			if node.Desc.Class == semantic.Button && node.Desc.Label == name {
@@ -174,13 +174,13 @@ func TestPrimaryActionsFitCompactPhone(t *testing.T) {
 		screen screen
 		labels []string
 	}{
-		{screenWelcome, []string{"Import QR code", "Servers", "Settings"}},
-		{screenServers, []string{"Close", "Import QR code", "Set up my server"}},
-		{screenForm, []string{"Back", "Close", "Import QR code", "Paste into Domain (optional)", "Set up my server", "More options"}},
+		{screenWelcome, []string{"Add a connection", "Servers", "Settings"}},
+		{screenServers, []string{"Close", "Add a connection", "Set up my server"}},
+		{screenForm, []string{"Back", "Close", "Add a connection", "Paste into Domain (optional)", "Set up my server", "More options"}},
 		{screenOptions, []string{"Back", "Close", "Paste into User name", "Paste into SSH key (optional)", "VPN settings"}},
-		{screenImport, []string{"Close", "Paste a link", "Scan with camera", "Choose a file", "Listen for a connection"}},
+		{screenImport, []string{"Close", "Paste a link", "Choose a file", "Enter the digits"}},
 	} {
-		h.opts.ScanFile, h.opts.ScanCamera = cancelScan, cancelScan
+		h.opts.ScanFile, h.opts.Camera = cancelScan, idleCamera
 		h.opts.ListenAudio = cancelScan
 		h.show(tt.screen)
 		if tt.screen == screenImport {

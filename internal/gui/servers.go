@@ -264,7 +264,7 @@ func (a *App) serverCard(gtx layout.Context, row *serverRow, connected bool) lay
 			})}
 			if selected {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return a.iconButton(gtx, &v.share, a.tr("Scan on another device"), "Scan on another device", qrGlyph)
+					return a.iconButton(gtx, &v.share, a.tr("Connect another device"), "Connect another device", devicesGlyph)
 				}))
 				if v.canConnect(a.vpnSnapshot()) {
 					name, glyph := "Remove server", deleteGlyph
@@ -317,7 +317,7 @@ func (a *App) serverName(gtx layout.Context, row *serverRow, glyph inputGlyph, i
 func (a *App) addServerRow() layout.Widget {
 	v := &a.vpn
 	return a.controls(
-		control{click: &v.showImport, name: "Import QR code", glyph: qrGlyph, primary: len(v.servers) == 0},
+		control{click: &v.showImport, name: "Add a connection", glyph: addGlyph, primary: len(v.servers) == 0},
 		control{click: &a.newServer, name: "Set up my server", glyph: cloudGlyph},
 	)
 }

@@ -4,6 +4,7 @@ xray/
 client/
 allow.txt
 # build results
+.DS_Store
 dist/
 *.syso
 ios/*.xcodeproj/

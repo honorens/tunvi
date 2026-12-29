@@ -36,6 +36,8 @@ func (a *App) rows(gtx layout.Context, page screen) []layout.Widget {
 		}
 	case screenConfirm:
 		return a.confirmScreen()
+	case screenCode:
+		return a.codeScreen()
 	case screenDone, screenExternal:
 		return a.exportScreen(gtx, page == screenDone)
 	case screenProblem:
@@ -44,7 +46,7 @@ func (a *App) rows(gtx layout.Context, page screen) []layout.Widget {
 		return []layout.Widget{
 			a.fieldRow(&a.server), a.fieldRow(&a.password), a.fieldRow(&a.domain),
 			a.controls(control{click: &a.more, name: "More options", glyph: tuneGlyph},
-				control{click: &a.formImport, name: "Import QR code", glyph: qrGlyph},
+				control{click: &a.formImport, name: "Add a connection", glyph: addGlyph},
 				control{click: &a.start, name: "Set up my server", glyph: cloudGlyph, primary: true}),
 		}
 	}
@@ -146,34 +148,19 @@ func (a *App) exportScreen(gtx layout.Context, installed bool) []layout.Widget {
 			rows = append(rows, a.warning(w.Title, w.Fix))
 		}
 	}
-	if qr.Size().X > 0 {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return qrCode(gtx, qr)
-			})
-		})
-	}
-	var actions []control
 	if a.shareProfile().IsValid() {
-		actions = append(actions, a.shareControls(gtx)...)
-	}
-	if a.opts.VPN == nil {
-		// External VPN clients accept the raw profile, not Tunvi invitations.
-		raw := a.copyAction(gtx, &a.copyLink)
-		raw.text = len(actions) == 0
-		actions = append(actions, raw)
-	}
-	if len(actions) > 0 {
-		rows = append(rows, a.controls(actions...))
-		rows = append(rows, hint(a.theme, a.tr("Share only with someone you trust.")).Layout)
-	}
-	if a.export.problem != "" {
-		rows = append(rows, a.warning(a.export.problem, ""))
+		rows = append(rows, a.shareRows(gtx, qr)...)
 	}
 	if installed && a.opts.VPN != nil && a.vpn.canConnect(a.vpnSnapshot()) && !a.vpn.loading {
 		rows = append(rows, a.controls(control{click: &a.vpn.fromResult, name: "Connect on this device", glyph: powerGlyph, primary: true}))
 	}
 	if a.opts.VPN == nil {
+		// External VPN clients accept the raw profile, not Tunvi invitations.
+		raw := a.copyAction(gtx, &a.copyLink)
+		if !raw.selected {
+			raw.name = "Copy for a VPN app"
+		}
+		rows = append(rows, a.controls(raw))
 		for i, c := range a.opts.Clients {
 			glyph := computerGlyph
 			switch c.Device {

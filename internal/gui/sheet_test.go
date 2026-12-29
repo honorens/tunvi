@@ -86,7 +86,7 @@ func TestTapLeavesNoHighlight(t *testing.T) {
 	button := &h.vpn.showImport
 	var at f32.Point
 	for _, n := range h.router.AppendSemantics(nil) {
-		if n.Desc.Label == "Import QR code" {
+		if n.Desc.Label == "Add a connection" {
 			at = f32.Pt(float32(n.Desc.Bounds.Min.X+9), float32(n.Desc.Bounds.Min.Y+9))
 		}
 	}
