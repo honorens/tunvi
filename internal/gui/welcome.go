@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gioui.org/f32"
+	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -310,6 +311,10 @@ func (a *App) dashboard(gtx layout.Context, act action) layout.Dimensions {
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	if act.click == nil {
+		if a.screen == screenImport && gtx.Enabled() {
+			// A live preview or listening dial is not empty backdrop.
+			event.Op(gtx.Ops, &a.dial)
+		}
 		target(gtx)
 	} else {
 		act.click.Layout(gtx, target)

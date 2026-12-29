@@ -1,7 +1,11 @@
 # Apple Packet Tunnel
 
-The iOS XcodeGen project embeds `TunviPacketTunnel.appex` without changing the
-Gio host. `cmd/tunvi-app/TunviVPN.h` is the app-side bridge to the Go VPN driver.
+The full iOS project (`make ios`) embeds `TunviPacketTunnel.appex` without
+changing the Gio host. Use this build to connect directly from Tunvi. The
+Server-only project (`make ios-server`) does not embed the extension and cannot
+start a VPN connection.
+
+`cmd/tunvi-app/TunviVPN.h` is the app-side bridge to the Go VPN driver.
 The Apple app-side Objective-C sources live with that command so Go's cgo
 build cache sees native source changes on macOS. iOS links those sources
 through Xcode.

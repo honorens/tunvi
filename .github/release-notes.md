@@ -9,11 +9,17 @@
 ARM computers: choose the file that ends with `arm64`. First start and all other ways to install:
 [docs/install.md](https://github.com/honorens/tunvi/blob/main/docs/install.md)
 
-The home screen starts with QR import. The server list is saved, encrypted, and on
-computers Tunvi stays in the menu bar or notification area, where you can switch servers.
-It speaks 20 languages.
+Share a connection with an invitation link, a QR code, or sound. Tunvi can open
+saved QR images, connection text files, and Tunvi WAV files. To close the scanner
+and stop the camera or microphone, tap the close button or an empty part of the
+screen. Share invitations privately: they contain the server's access credentials.
+
+The server list is saved in encrypted storage. On computers Tunvi stays in the
+menu bar or notification area, where you can switch servers. It speaks 20 languages.
 
 Android includes a preview of the built-in VPN. On desktop, portable packages work with
 [external clients](https://github.com/honorens/tunvi/blob/main/docs/clients.md)
-when a privileged VPN component isn't installed. Apple VPN builds need separate signing.
+when a privileged VPN component isn't installed. This release does not include an
+iPhone or iPad installer; local Full and Server-only iOS builds are documented
+in [docs/development.md](https://github.com/honorens/tunvi/blob/main/docs/development.md#ios--ipados-builds).
 See [platform requirements](https://github.com/honorens/tunvi/blob/main/docs/vpn-preview.md).

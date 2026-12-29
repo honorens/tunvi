@@ -1,0 +1,97 @@
+# Shared application and UI test configuration for both iOS projects.
+options:
+  bundleIdPrefix: io.github.honorens
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: ${VERSION}
+    CURRENT_PROJECT_VERSION: "${BUILD_NUMBER}"
+    DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO # the Go compiler needs its caches
+targets:
+  Tunvi:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - ../cmd/tunvi-app/camera_darwin.m
+      - ../cmd/tunvi-app/TunviCamera.h
+      - ../cmd/tunvi-app/audio_darwin.m
+      - ../cmd/tunvi-app/TunviAudio.h
+      - ../cmd/tunvi-app/vpn_credential_darwin.m
+      - ../cmd/tunvi-app/TunnelCredential.h
+      - ../cmd/tunvi-app/vpn_manager_darwin.m
+      - ../cmd/tunvi-app/TunviVPN.h
+      - ../apple/ProfileBridge.m
+      - ../apple/TunviProfile.h
+      - path: Assets.xcassets
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunvi
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTED_PLATFORMS: iphoneos
+        OTHER_LDFLAGS: [$(inherited), $(DERIVED_FILE_DIR)/libtunvi.a, -lresolv]
+        CLANG_ENABLE_OBJC_ARC: YES
+        CLANG_ENABLE_MODULES: YES
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: UIKit.framework
+      - sdk: Security.framework
+      - sdk: NetworkExtension.framework # the shared app-side bridge links this even without a provider
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: UniformTypeIdentifiers.framework
+    preBuildScripts:
+      - name: Build the Go app
+        script: ./build-go.sh
+        basedOnDependencyAnalysis: false
+        outputFiles: [$(DERIVED_FILE_DIR)/libtunvi.a]
+    info:
+      properties:
+        CFBundleDisplayName: Tunvi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UIViewControllerBasedStatusBarAppearance: true
+        NSLocalNetworkUsageDescription: Needed only if the server you set up is in your own network.
+        NSCameraUsageDescription: Scan a Tunvi server QR code with the camera. Tunvi does not save camera images.
+        NSMicrophoneUsageDescription: Listen for a Tunvi invite. Tunvi does not save microphone recordings.
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.honorens.tunvi
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [tunvi]
+        TunviProfileAccessGroup: $(AppIdentifierPrefix)io.github.honorens.tunvi.profiles
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Main
+                UISceneDelegateClassName: SceneDelegate
+  TunviUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.honorens.tunvi.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+    dependencies:
+      - target: Tunvi
+schemes:
+  Tunvi:
+    build:
+      targets:
+        Tunvi: all
+    test:
+      targets: [TunviUITests]

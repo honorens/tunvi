@@ -22,7 +22,8 @@ The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, n
 | `make assets` | rebuild the bundled fonts and flags after changing `internal/gui/locales` |
 | `make screenshots` | render the images in `docs/images/screens` |
 | `make package-<target>` | release files in `dist/`: `cli`, `npm` (after `cli`), `macos`, `windows`, `linux`, `android` |
-| `make ios` | generate the Xcode project; its scheme contains a UI test for a connected device |
+| `make ios` | generate `ios/Tunvi.xcodeproj` with the embedded Packet Tunnel |
+| `make ios-server` | generate `ios/TunviServer.xcodeproj` without the Packet Tunnel |
 
 Linux needs the packages in `.github/linux-packages.txt`, plus `zenity` at runtime for the
 file picker. Live scanning uses V4L2 and the signed-in user's video-device permissions.
@@ -53,6 +54,27 @@ Use that same variable with `make package-linux` or `make package-windows` for n
 bundles. These are administrator-managed previews, not auto-installers. See the
 [platform notes](vpn-preview.md) before installing. On macOS the portable app is
 the default; the [VPN build](../macos/README.md) needs separate provisioning profiles.
+
+## iOS / iPadOS builds
+
+Install XcodeGen (`brew install xcodegen`), then choose one project:
+
+| Flavor | Generate and open | Signing and features |
+|---|---|---|
+| Full | `make ios && open ios/Tunvi.xcodeproj` | Requires a team that can provision Packet Tunnel for the app and extension. Includes server setup, profile import/export and the built-in VPN. |
+| Server-only | `make ios-server && open ios/TunviServer.xcodeproj` | No Packet Tunnel provisioning; uses automatic signing with a Personal Team where available. Includes server setup, QR and invite import/export, microphone features and saved profiles, but cannot start a VPN tunnel. |
+
+Use scheme `Tunvi` and select a connected iPhone or iPad. Set the team in
+Xcode's Signing & Capabilities or pass `DEVELOPMENT_TEAM=<team-id>` to the
+chosen `make` command. Both projects use `ios/project-common.yml`, provide the
+same on-device UI test target, and generate separate Info.plists.
+
+Both build `Tunvi.app` with bundle ID `io.github.honorens.tunvi` and use the
+same `.profiles` Keychain access group. The projects can coexist in a
+checkout; the apps cannot coexist on a device. To update an installed copy
+in place and keep its saved profiles, sign with the same team and app
+identifier prefix and make sure the profile allows that Keychain group.
+See [VPN preview signing notes](vpn-preview.md#ios--ipados) for the Full build.
 
 ## Tests without a VPS
 

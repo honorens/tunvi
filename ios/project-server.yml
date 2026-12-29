@@ -1,0 +1,11 @@
+# Server-only Xcode project for iPhone and iPad; generate it with "make ios-server".
+name: TunviServer
+include:
+  - project-common.yml
+targets:
+  Tunvi:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Server.entitlements
+    info:
+      path: Server-Info.plist

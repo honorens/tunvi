@@ -21,12 +21,21 @@ app. Use test profiles and a controlled endpoint only.
 
 ## iOS / iPadOS
 
-The app and the embedded Network Extension must both be signed by an eligible
-Apple development team with the Packet Tunnel capability and shared Keychain
-access group. Personal Teams cannot provision these entitlements. An unsigned
-iPhoneOS build checks compilation only. See [Apple build notes](../apple/README.md).
-Complete Apple's VPN review and encryption export-compliance requirements
-before distributing a signed build.
+`make ios` generates the Full project (`ios/Tunvi.xcodeproj`). The app and
+embedded Network Extension must both be signed by an eligible Apple development
+team with the Packet Tunnel capability and shared VPN Keychain access group.
+Personal Teams cannot provision Packet Tunnel. An unsigned iPhoneOS build checks
+compilation only. See the [Apple build notes](../apple/README.md) for signed
+entitlement verification. Complete Apple's VPN review and encryption
+export-compliance requirements before distributing a signed Full build.
+
+For server setup and profile management without a built-in VPN, use
+`make ios-server` and open `ios/TunviServer.xcodeproj`. This flavor has no
+embedded extension and can use ordinary Personal Team automatic signing where
+available. Both flavors use scheme `Tunvi`, the same bundle ID, and the same
+profile Keychain group, so they replace rather than coexist with each other on
+the device. To preserve access to saved profiles, use the original signing team
+and app identifier prefix. See [development setup](development.md#ios--ipados-builds).
 
 ## Connecting
 

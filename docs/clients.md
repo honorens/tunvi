@@ -18,6 +18,9 @@ a profile, open the server stack at the top left and select its QR button:
   finishes. If it doesn't arrive, turn up the speaker a little and play it again.
 - **Copied link:** Tap the paste button at the bottom right (Ctrl+V or ⌘V on desktop).
 
+To close the scanner and stop the camera or microphone, use the close button or
+tap an empty area outside the dial and the other controls.
+
 Review the server name in the server list, then press the power symbol to connect.
 Importing does **not** connect automatically. Approve the device's VPN prompt if asked.
 A green lock indicates a verified connection. Press power again to disconnect.

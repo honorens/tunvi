@@ -49,7 +49,7 @@ for arch in arm64 arm amd64; do
 done
 awk '!seen[$0]++' "$work"/notices-{arm64,arm,amd64}/SOURCES.txt > "$notices/SOURCES.txt"
 
-android/gradlew -p android "${args[@]+"${args[@]}"}" "-PgioAar=$work/tunvi.aar" \
+android/gradlew --stacktrace -p android "${args[@]+"${args[@]}"}" "-PgioAar=$work/tunvi.aar" \
   "-PvpnNotices=$work/assets" "-PversionName=$version" "-PversionCode=$code" "${tasks[@]}"
 
 apk="android/build/outputs/apk/$variant/Tunvi-$variant.apk"

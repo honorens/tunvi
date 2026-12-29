@@ -8,4 +8,5 @@ dist/
 *.syso
 ios/*.xcodeproj/
 ios/Info.plist
+ios/Server-Info.plist
 ios/Assets.xcassets/

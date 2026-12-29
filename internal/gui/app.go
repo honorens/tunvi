@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"gioui.org/gesture"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -127,6 +128,8 @@ type App struct {
 	themeChoices                        [2]widget.Clickable
 	motionChoices                       [2]widget.Clickable
 	reality, allowRU, replace           widget.Bool
+
+	scanBackdrop gesture.Click
 
 	start, accept, back, dismiss, stop, copyLink, copyLog, again, details widget.Clickable
 	showDetails                                                           bool
@@ -585,6 +588,12 @@ func (a *App) Layout(gtx layout.Context, inset layout.Inset) layout.Dimensions {
 	front := gtx
 	if visible > 0 || a.screen.panel() {
 		front = gtx.Disabled()
+	}
+	if a.screen == screenImport && front.Enabled() {
+		// Keep the backdrop in its own hit area, behind the dial and buttons.
+		backdrop := clip.Rect{Max: size}.Push(gtx.Ops)
+		a.scanBackdrop.Add(gtx.Ops)
+		backdrop.Pop()
 	}
 	inset.Layout(front, func(gtx layout.Context) layout.Dimensions {
 		return a.dashboard(gtx, action)

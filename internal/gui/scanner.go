@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/gesture"
 	"gioui.org/io/key"
 	"gioui.org/io/transfer"
 	"gioui.org/layout"
@@ -230,6 +231,17 @@ func (a *App) validateImport(p profile.Profile) {
 }
 
 func (a *App) updateImport(gtx layout.Context) {
+	for {
+		e, ok := a.scanBackdrop.Update(gtx.Source)
+		if !ok {
+			break
+		}
+		if e.Kind == gesture.KindClick {
+			hideKeyboard(gtx)
+			a.goBack()
+			return
+		}
+	}
 	v, s := &a.vpn, &a.scanner
 	if !s.deadline.IsZero() && gtx.Now.Before(s.deadline) {
 		gtx.Execute(op.InvalidateCmd{At: s.deadline})

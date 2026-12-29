@@ -176,7 +176,24 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: brew install --quiet xcodegen
-      - run: make ios
+      - name: Generate and check both iOS flavors
+        run: |
+          make ios ios-server
+          plutil -lint ios/Info.plist ios/Server-Info.plist ios/App.entitlements ios/Server.entitlements
+          test "$(/usr/libexec/PlistBuddy -c 'Print :TunviPacketProviderIdentifier' ios/Info.plist)" = io.github.honorens.tunvi.packet
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension:0' ios/App.entitlements)" = packet-tunnel-provider
+          grep -Fq 'TunviPacketTunnel.appex' ios/Tunvi.xcodeproj/project.pbxproj
+          grep -Fq 'CODE_SIGN_ENTITLEMENTS = Server.entitlements;' ios/TunviServer.xcodeproj/project.pbxproj
+          if /usr/libexec/PlistBuddy -c 'Print :TunviPacketProviderIdentifier' ios/Server-Info.plist 2>/dev/null ||
+             /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension' ios/Server.entitlements 2>/dev/null ||
+             grep -Fq 'TunviPacketTunnel.appex' ios/TunviServer.xcodeproj/project.pbxproj; then
+            echo "The Server-only project must not include Packet Tunnel configuration."
+            exit 1
+          fi
+          group=$(/usr/libexec/PlistBuddy -c 'Print :TunviProfileAccessGroup' ios/Info.plist)
+          test "$group" = "\$(AppIdentifierPrefix)io.github.honorens.tunvi.profiles"
+          test "$group" = "$(/usr/libexec/PlistBuddy -c 'Print :TunviProfileAccessGroup' ios/Server-Info.plist)"
+          test "$group" = "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' ios/Server.entitlements)"
       - name: Build without signing
         run: >-
           xcodebuild build -quiet -project ios/Tunvi.xcodeproj -scheme Tunvi
