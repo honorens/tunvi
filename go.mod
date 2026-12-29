@@ -9,7 +9,7 @@ require (
 	gioui.org v0.10.3
 	git.wow.st/gmp/jni v0.0.0-20210610011705-34026c7e22d0
 	github.com/gioui-plugins/gio-plugins v0.9.2
-	github.com/godbus/dbus/v5 v5.2.2
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/jeandeaual/go-locale v0.0.0-20250612000132-0ef82f21eade
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/ncruces/zenity v0.10.15
