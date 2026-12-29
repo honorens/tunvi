@@ -65,7 +65,7 @@ An active tunnel's IPv6 blocking is not an always-on kill switch.
 | Android | arm64, arm, amd64; API 24+ | `VpnService`, `protect()`, foreground notification and Android Keystore. Include native libraries in the signed APK; use the same signing key on updates. |
 | iOS / iPadOS | arm64; iOS/iPadOS 16+ | In-process engine in `NEPacketTunnelProvider`, manager in the app, shared Keychain access group. Provision and sign both targets. Verify Network Extension entitlements and memory on hardware; App Store distribution also depends on Apple VPN review requirements. |
 | macOS | arm64, amd64; minimum to be confirmed by testing | Direct distribution: Network Extension **system extension**, Developer ID signing/profiles for the app and extension, notarization and Gatekeeper assessment. Keychain for credentials. Do not ship an ad-hoc-signed Packet Tunnel app. |
-| Windows | amd64, arm64; Windows 10/11 | Use the official signed Wintun 0.14.1 DLL alongside a privileged owner, never elevated Gio. Restrict IPC to the owning user and authenticate requests; use DPAPI or Credential Manager. Verify signing and native driver installation. |
+| Windows | amd64, arm64; Windows 10/11 | Use the official signed Wintun 0.14.1 DLL alongside a privileged owner, never elevated Gio. Restrict IPC to the owning user and authenticate requests; use DPAPI or Credential Manager. The app contains the owner, and installs it after the consent of an administrator. |
 | Linux | amd64, arm64; first target with systemd-resolved | `/dev/net/tun` with a restricted privileged owner and per-link DNS; refuse unsupported resolver/network states rather than editing global DNS. Secret Service or session-only. Verify on native Linux, not WSL. |
 
 See the primary sources for

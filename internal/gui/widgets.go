@@ -281,7 +281,10 @@ func (a *App) row(click *widget.Clickable, name, description string, left, right
 				l.MaxLines = 2
 				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(12)}.Layout(gtx,
 					layout.Rigid(icon(left, ink, 24)),
-					layout.Flexed(1, l.Layout),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min.Y = 0 // centered in a row of any height
+						return l.Layout(gtx)
+					}),
 					layout.Rigid(icon(right, ink, 22)),
 				)
 			})

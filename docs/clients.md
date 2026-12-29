@@ -2,8 +2,10 @@
 
 ## Open an invitation
 
-Tap the invitation in your chat, then tap **Open in Tunvi**. If your chat's built-in
-browser won't open the app, use its **Open in browser** menu and try again.
+Tap the invitation in your chat, then press the big round button. If Tunvi doesn't open,
+the page offers to download it or to save the invitation as a file for the folder button
+described below. If your chat's built-in browser won't open the app, use its **Open in
+browser** menu and try again. On an iPhone the page offers Happ and a link to paste there.
 
 For other ways to import, tap the large plus in Tunvi. If you already have
 a server, open the server stack at the top left and tap the plus there. Tunvi asks
@@ -58,6 +60,13 @@ area (Windows, Linux). Its menu connects, disconnects and switches servers; **Qu
 ends the app. On Linux desktops without a tray, such as GNOME without the *AppIndicator*
 extension, closing the window quits.
 
+## Windows: the first connection
+
+Press the power button. Windows asks once whether Tunvi may change this computer; choose **Yes**.
+This installs the small service that runs the VPN. While connected, all traffic uses the VPN, so
+printers and other devices in your home network are out of reach until you disconnect. To remove
+the service, open **Settings → Apps** and uninstall **Tunvi VPN**.
+
 ## If the power button has an external arrow
 
 This build has no active system tunnel component. Copy the link to a compatible client below.
@@ -67,7 +76,7 @@ The [native client notes](vpn-preview.md) explain the differences between packag
 |---|---|---|
 | **Android** | [v2rayNG](https://github.com/2dust/v2rayNG/releases/latest) (file ending in `universal.apk`) or [Happ](https://github.com/Happ-proxy/happ-android/releases/latest/download/Happ.apk) | **+** → *Scan QR code* or *Import from clipboard* |
 | **iPhone, iPad** | [Happ](https://apps.apple.com/app/happ-proxy-utility/id6504287215) | *Scan QR code* or paste the link |
-| **Windows, macOS, Linux** | [v2rayN](https://github.com/2dust/v2rayN/releases/latest) | *Servers → Import Share Links from clipboard* |
+| **macOS, Linux** | [v2rayN](https://github.com/2dust/v2rayN/releases/latest) | *Servers → Import Share Links from clipboard* |
 
 <img src="images/npx.svg" alt="Run npx tunvi, enter your server and password, wait, scan the code with the VPN app, connect" width="100%">
 

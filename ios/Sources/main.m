@@ -1,4 +1,5 @@
 // Hosts the Go app. Gio's own launcher predates the scene life cycle that iOS requires.
+#import "../../apple/TunviKeyboard.h"
 #import "../../cmd/tunvi-app/TunviCamera.h"
 
 @import UIKit;
@@ -23,6 +24,36 @@ extern void tunviInviteURL(char *url);
 	UIApplication.sharedApplication.idleTimerDisabled = YES;
 }
 @end
+
+// Gio's view takes text input but leaves the optional keyboard traits to UIKit.
+@interface GioView : UIView <UIKeyInput>
+@end
+
+@interface GioView (TunviKeyboard)
+@end
+
+static UIKeyboardType KeyboardType = UIKeyboardTypeDefault; // main queue
+
+@implementation GioView (TunviKeyboard)
+- (UIKeyboardType)keyboardType {
+	return KeyboardType;
+}
+@end
+
+void TunviKeyboardDigits(bool digits) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		KeyboardType = digits ? UIKeyboardTypeNumberPad : UIKeyboardTypeDefault;
+		for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+			if (![scene isKindOfClass:UIWindowScene.class]) continue;
+			for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+				for (UIView *view in window.rootViewController.viewIfLoaded.subviews) {
+					// The keyboard may already be on the screen.
+					if (view.isFirstResponder) [view reloadInputViews];
+				}
+			}
+		}
+	});
+}
 
 @interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(strong, nonatomic) UIWindow *window;

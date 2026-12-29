@@ -29,7 +29,7 @@ jobs:
       - name: Stage public files
         run: |
           mkdir -p "$RUNNER_TEMP/pages/open"
-          cp site/open/{index.html,open.css,open.js} "$RUNNER_TEMP/pages/open/"
+          cp site/open/{index.html,open.css,open.js,strings.js,tunnel.js,icon.png} "$RUNNER_TEMP/pages/open/"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ${{ runner.temp }}/pages

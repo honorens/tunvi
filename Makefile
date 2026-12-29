@@ -40,7 +40,7 @@ app: ## Run the graphical app
 screenshots: ## Render the app screens for the documentation
 	go test ./internal/gui -run TestScenes -count=1 -screenshots "$(CURDIR)/docs/images/screens"
 
-assets: ## Rebuild the bundled fonts and flags (needs fonttools and rsvg-convert)
+assets: ## Rebuild the bundled fonts, flags and icons (needs fonttools and rsvg-convert)
 	python3 scripts/assets.py
 
 ios/Assets.xcassets/AppIcon.appiconset: cmd/tunvi-app/appicon.png

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- docs/images/icon.svg, smaller so that every launcher mask leaves the tunnel visible. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1725" android:viewportHeight="1725">
+    <group android:translateX="862.5" android:translateY="940">
+        <group android:scaleX="5.2" android:scaleY="5.2">
+            <path android:fillColor="#2B3237" android:pathData="M-95,52V-10C-95,-55.3 -52.5,-92 0,-92S95,-55.3 95,-10V52Z" />
+        </group>
+        <group android:scaleX="4.1" android:scaleY="4.1">
+            <path android:fillColor="#A87A2F" android:pathData="M-95,52V-10C-95,-55.3 -52.5,-92 0,-92S95,-55.3 95,-10V52Z" />
+        </group>
+        <group android:scaleX="3.2" android:scaleY="3.2">
+            <path android:fillColor="#1B2125" android:pathData="M-95,52V-10C-95,-55.3 -52.5,-92 0,-92S95,-55.3 95,-10V52Z" />
+        </group>
+        <group android:scaleX="2.4" android:scaleY="2.4">
+            <path android:fillColor="#A87A2F" android:pathData="M-95,52V-10C-95,-55.3 -52.5,-92 0,-92S95,-55.3 95,-10V52Z" />
+        </group>
+        <path android:fillColor="#101315" android:pathData="M-152,83H152L900,440V800H-900V440Z" />
+        <group android:scaleX="1.6" android:scaleY="1.6">
+            <path android:fillColor="#6BE8B6" android:pathData="M-95,52V-10C-95,-55.3 -52.5,-92 0,-92S95,-55.3 95,-10V52Z" />
+        </group>
+        <path android:fillColor="#F4F1E8" android:pathData="M-7,105H7L12,160H-12ZM-17,205H17L30,330H-30Z" />
+    </group>
+</vector>

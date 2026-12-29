@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the fonts and flags bundled with the graphical app.
+"""Rebuild the fonts, flags and icons bundled with the graphical app.
 
 Run "make assets" after changing internal/gui/locales: Chinese, Japanese and
 Korean fonts contain only the characters that the app displays. Needs network
@@ -15,7 +15,8 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-GUI = Path(__file__).resolve().parent.parent / "internal" / "gui"
+ROOT = Path(__file__).resolve().parent.parent
+GUI = ROOT / "internal" / "gui"
 GOOGLE = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
 FLAGS = "https://raw.githubusercontent.com/HatScripts/circle-flags/gh-pages/"
 
@@ -84,6 +85,25 @@ def build_font(source: Path, name: str, axes: dict, ranges, center: int) -> None
     print(f"{target.name}: {target.stat().st_size // 1024} KB")
 
 
+def render(svg: Path, side: int, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["rsvg-convert", "-w", str(side), "-h", str(side), "-o", target, svg], check=True)
+
+
+def build_icons(work: Path) -> None:
+    """Launcher icons for Android 7, which has no adaptive ones, and the web page."""
+    icon = ROOT / "docs" / "images" / "icon.svg"
+    rounded = work / "rounded.svg"
+    rounded.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
+        '<clipPath id="round"><rect x="40" y="40" width="944" height="944" rx="200"/></clipPath>'
+        f'<g clip-path="url(#round)">{icon.read_text("utf-8")}</g></svg>', "utf-8")
+    res = ROOT / "android" / "src" / "main" / "res"
+    for density, side in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
+        render(rounded, side, res / f"mipmap-{density}" / "ic_launcher.png")
+    render(icon, 512, ROOT / "site" / "open" / "icon.png")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as directory:
         work, sources = Path(directory), {}
@@ -101,7 +121,8 @@ def main() -> None:
         for language, country in LANGUAGES.items():
             svg = work / f"{country}.svg"
             download(f"{FLAGS}flags/{country}.svg", svg)
-            subprocess.run(["rsvg-convert", "-w", "96", "-h", "96", "-o", flags / f"{language}.png", svg], check=True)
+            render(svg, 96, flags / f"{language}.png")
+        build_icons(work)
 
 
 if __name__ == "__main__":

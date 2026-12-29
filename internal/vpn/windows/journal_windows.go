@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"time"
 	"unsafe"
 
 	"github.com/honorens/tunvi/internal/vpn"
@@ -18,14 +19,20 @@ const (
 	// objects are dynamic and scoped to a separate process-owned session.
 	journalName = "NativeVPNRollbackV1"
 	journalSize = 1 + 16 + 16 + 8 + 4
+
+	adapterRemovalTime = 20 * time.Second
 )
 
 var regFlush = win.NewLazySystemDLL("advapi32.dll").NewProc("RegFlushKey")
 
+// tunnelDNS answers inside the tunnel, as on the other systems. Its answers
+// also prove that the tunnel works.
+var tunnelDNS = netip.MustParseAddr("1.1.1.1")
+
 type nativeJournal struct{ key win.Handle }
 
 func newNativeOwner() (*tunnelOwner, func(), error) {
-	o := &tunnelOwner{}
+	o := &tunnelOwner{broken: make(chan struct{}, 1)}
 	var services win.Handle
 	if err := win.RegOpenKeyEx(win.HKEY_LOCAL_MACHINE,
 		win.StringToUTF16Ptr(`SYSTEM\CurrentControlSet\Services`), 0, win.KEY_READ, &services); err != nil {
@@ -46,45 +53,23 @@ func newNativeOwner() (*tunnelOwner, func(), error) {
 	}
 	j := nativeJournal{key: key}
 	closeKey := func() { _ = win.RegCloseKey(key) }
-	acceptance, err := configuredAcceptance(key)
-	if err != nil {
-		closeKey()
-		return nil, nil, err
+	// After a crash Windows removes the adapter of the old process, which can
+	// take longer than the restart of the service.
+	deadline := time.Now().Add(adapterRemovalTime)
+	err = j.reconcile()
+	for err != nil && time.Now().Before(deadline) {
+		time.Sleep(500 * time.Millisecond)
+		err = j.reconcile()
 	}
-	// A disabled installation still surfaces an unresolved prior attempt
-	// and does not write its journal without the explicit administrator opt-in.
-	if err := j.reconcile(acceptance.IsValid()); err != nil {
+	if err != nil {
 		o.state, o.code = vpn.Disconnecting, vpn.CodeCleanupFailed
 		return o, closeKey, nil
 	}
-	if acceptance.IsValid() {
-		o.run = nativeTunnel{journal: j, dns: acceptance}.run
-	}
+	o.run = nativeTunnel{journal: j, dns: tunnelDNS}.run
 	return o, closeKey, nil
 }
 
-func configuredAcceptance(key win.Handle) (netip.Addr, error) {
-	var data [4]byte
-	size, kind := uint32(len(data)), uint32(0)
-	err := win.RegQueryValueEx(key, win.StringToUTF16Ptr("NativeAcceptance"), nil, &kind, &data[0], &size)
-	if errors.Is(err, win.ERROR_FILE_NOT_FOUND) {
-		return netip.Addr{}, nil // Default preview: no network mutations.
-	}
-	if err != nil || kind != win.REG_DWORD || size != uint32(len(data)) {
-		return netip.Addr{}, errors.New("invalid native acceptance opt-in")
-	}
-	mode := binary.LittleEndian.Uint32(data[:])
-	if mode != 1 {
-		return acceptanceDNS(mode, "")
-	}
-	dns, err := readServiceString(key, "ProbeDNS")
-	if err != nil {
-		return netip.Addr{}, errors.New("native acceptance requires a controlled IPv4 ProbeDNS")
-	}
-	return acceptanceDNS(mode, dns)
-}
-
-func (j nativeJournal) reconcile(allowWrite bool) error {
+func (j nativeJournal) reconcile() error {
 	var rec [journalSize]byte
 	size, kind := uint32(len(rec)), uint32(0)
 	err := win.RegQueryValueEx(j.key, win.StringToUTF16Ptr(journalName), nil, &kind, &rec[0], &size)
@@ -97,9 +82,8 @@ func (j nativeJournal) reconcile(allowWrite bool) error {
 	}
 	guid := win.GUID{Data1: binary.LittleEndian.Uint32(rec[17:]), Data2: binary.LittleEndian.Uint16(rec[21:]),
 		Data3: binary.LittleEndian.Uint16(rec[23:]), Data4: [8]byte(rec[25:33])}
-	if !allowWrite || guid == (win.GUID{}) || binary.LittleEndian.Uint64(rec[33:]) == 0 ||
-		confirmAdapterRemoved(guid) != nil {
-		return errors.New("previous native VPN rollback cannot be confirmed")
+	if left, err := leftAdapter(guid); err != nil || left {
+		return errors.New("an adapter of an interrupted attempt is still active")
 	}
 	// No stale mutation is replayed based on a name or recycled LUID.
 	if err := regFlush.Find(); err != nil {

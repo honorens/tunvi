@@ -37,11 +37,17 @@ func (a *App) openCode() {
 	f := newField("Digits", "000 000", "Enter the digits from the other device.", key.HintTelephone)
 	f.large = true
 	a.code = codeEntry{field: f}
+	if a.opts.DigitKeyboard != nil {
+		a.opts.DigitKeyboard(true)
+	}
 }
 
 func (a *App) clearCode() {
 	a.stopSearch()
 	a.code = codeEntry{}
+	if a.opts.DigitKeyboard != nil {
+		a.opts.DigitKeyboard(false)
+	}
 }
 
 func (a *App) stopSearch() {

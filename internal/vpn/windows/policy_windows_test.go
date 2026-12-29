@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"testing"
 	"unsafe"
+
+	win "golang.org/x/sys/windows"
 )
 
 func TestWindowsNativeLayouts(t *testing.T) {
@@ -43,6 +45,22 @@ func TestEndpointPolicy(t *testing.T) {
 		ip := netip.MustParseAddr(text)
 		if got := rawAddr(rawIP(ip)); got != ip {
 			t.Errorf("sockaddr round trip: got %v, want %v", got, ip)
+		}
+	}
+}
+
+// Every row has to name an interface of this computer.
+func TestInterfaceTableLayout(t *testing.T) {
+	var table *win.MibIpInterfaceTable
+	if err := win.GetIpInterfaceTable(win.AF_UNSPEC, &table); err != nil {
+		t.Fatal(err)
+	}
+	defer win.FreeMibTable(unsafe.Pointer(table))
+	for i := range table.NumEntries {
+		row := (*win.MibIpInterfaceRow)(unsafe.Add(unsafe.Pointer(&table.Table[0]), uintptr(i)*ipInterfaceRowSize))
+		same := win.MibIpInterfaceRow{Family: row.Family, InterfaceLuid: row.InterfaceLuid}
+		if err := win.GetIpInterfaceEntry(&same); err != nil || same.InterfaceIndex != row.InterfaceIndex {
+			t.Fatalf("row %d is not an interface: family %d, index %d (%v)", i, row.Family, row.InterfaceIndex, err)
 		}
 	}
 }

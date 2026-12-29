@@ -3,6 +3,7 @@ package main
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../apple
 #include <stdlib.h>
+#include "TunviKeyboard.h"
 #include "TunviProfile.h"
 
 extern void tunviProfileReply(uint64_t id, int32_t code, void *bytes, size_t length);
@@ -40,6 +41,7 @@ func configureVPN(opts *gui.Options) {
 	opts.ScanFile = scanAppleFile
 	opts.Camera = liveCamera
 	opts.ReadClipboard = readAppleClipboard
+	opts.DigitKeyboard = func(on bool) { C.TunviKeyboardDigits(C.bool(on)) }
 	configureAudio(opts)
 	configureNearby(opts, nearby.Interfaces)
 }

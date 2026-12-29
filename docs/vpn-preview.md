@@ -1,10 +1,11 @@
 # Embedded VPN development preview
 
-The Android package includes a preview of the built-in client. On desktop the
-portable app can import QR images, set up servers and export profiles without
-administrative privileges. A real system tunnel needs a separately installed
-owner. See [macOS](../macos/README.md), [Linux](../internal/vpn/linux/README.md)
-and [Windows](../internal/vpn/windows/README.md) for requirements and limitations.
+The Android package includes a preview of the built-in client. The
+[Windows](../internal/vpn/windows/README.md) app contains one as well, and installs its
+service after a question for an administrator. On macOS and Linux the portable app can import
+QR images, set up servers and export profiles without administrative privileges; a real system
+tunnel needs a separately installed owner. See [macOS](../macos/README.md) and
+[Linux](../internal/vpn/linux/README.md) for requirements and limitations.
 The [architecture decision](adr/0001-embedded-vpn.md) lists the privilege
 boundaries and per-platform acceptance gates.
 

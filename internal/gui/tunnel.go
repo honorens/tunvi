@@ -36,6 +36,9 @@ const (
 	road     = .6
 	lampGap  = 2.0
 	lampSize = 1.15
+	// How far the widest glow (tunnel_bake.go) reaches at the near end of a lamp.
+	ceilingReach = .75
+	wallReach    = .38
 	// A live resize stretches the old bake, and paints a sharp one when it ends.
 	resizeDelay = 200 * time.Millisecond
 )
@@ -102,13 +105,14 @@ func (t *tunnel) draw(gtx layout.Context, center image.Point, hidden float32, pa
 		if reach := near * float32(math.Hypot(float64(sx), float64(sy))); reach < hidden || near < .1 {
 			break
 		}
-		// Each group of lamps has its own axis along which it travels, and
-		// the rectangles of different groups never meet inside the window.
-		reveal(-.67*near, -.866*near, .67*near, -.866*far)
+		// Each group of lamps has its own axis along which it travels. Its
+		// rectangle ends there at right angles, but is wide enough for the
+		// whole glow: its other edges must never cut the light.
+		reveal(-ceilingReach*near, -.866*near, ceilingReach*near, -.866*far)
 		reveal(-.62*near, road*far, .62*near, road*near)
 		for _, side := range [...]float32{-1, 1} {
 			x0, x1 := side*.98*far, side*.98*near
-			reveal(min(x0, x1), 0, max(x0, x1), min(.37*near, .59*far))
+			reveal(min(x0, x1), 0, max(x0, x1), wallReach*near)
 		}
 	}
 	t.ribs(gtx, center, sx, sy, hidden)

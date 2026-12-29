@@ -43,6 +43,9 @@ func receiveInviteURL(raw string) {
 }
 
 func main() {
+	if runSetup() {
+		return
+	}
 	go func() {
 		if err := run(); err != nil {
 			log.Fatal(err)

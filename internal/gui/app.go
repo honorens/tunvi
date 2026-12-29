@@ -57,6 +57,9 @@ type Options struct {
 	ReceiveNearby func(ctx context.Context, code string) (profile.Profile, error)
 	// ReadClipboard replaces the clipboard of Gio where that is not usable.
 	ReadClipboard func(context.Context) (string, error)
+	// DigitKeyboard switches the software keyboard to digits and back on hosts
+	// where Gio does not pass on the input hint of a field.
+	DigitKeyboard func(on bool)
 	// Language is the device locale used when the preference is Automatic.
 	// PreferencesPath stores only visual preferences, never profiles.
 	Language        string

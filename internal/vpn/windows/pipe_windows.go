@@ -17,8 +17,9 @@ import (
 
 const (
 	// No write-generic, append (FILE_CREATE_PIPE_INSTANCE), ACL/owner
-	// modification or other administrative rights for the client.
-	pipeClientAccess = win.FILE_READ_DATA | win.FILE_WRITE_DATA | win.READ_CONTROL | win.SYNCHRONIZE
+	// modification or other administrative rights for the client. CreateFile
+	// always asks for the attributes and for synchronization as well.
+	pipeClientAccess = win.FILE_READ_ATTRIBUTES | win.FILE_READ_DATA | win.FILE_WRITE_DATA | win.READ_CONTROL | win.SYNCHRONIZE
 	pipeName         = `\\.\pipe\TunviVPN.v2`
 	pipeTimeout      = 3 * time.Second
 )

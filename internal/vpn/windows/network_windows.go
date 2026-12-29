@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -95,8 +96,8 @@ func confirmAdapterRemoved(guid win.GUID) error {
 		var luid uint64
 		result, _, _ := convertInterfaceGUIDToLUID.Call(uintptr(unsafe.Pointer(&guid)), uintptr(unsafe.Pointer(&luid)))
 		switch status := syscall.Errno(uint32(result)); status {
-		case win.ERROR_FILE_NOT_FOUND, win.ERROR_NOT_FOUND:
-			return nil
+		case win.ERROR_FILE_NOT_FOUND, win.ERROR_NOT_FOUND, win.ERROR_INVALID_PARAMETER:
+			return nil // Windows reports an unknown GUID as an invalid one.
 		case 0:
 			if time.Now().After(deadline) {
 				return errors.New("Wintun adapter still exists after close")
@@ -106,6 +107,37 @@ func confirmAdapterRemoved(guid win.GUID) error {
 			return fmt.Errorf("confirm Wintun adapter removal: %w", status)
 		}
 	}
+}
+
+// interfaceActive reports whether an adapter still takes part in networking.
+// Windows keeps a disconnected record of an adapter whose process crashed. It
+// has no addresses and no routes, and Wintun deletes it before the next use.
+func interfaceActive(luid uint64) bool {
+	for _, family := range []uint16{win.AF_INET, win.AF_INET6} {
+		row := win.MibIpInterfaceRow{Family: family, InterfaceLuid: luid}
+		if !isAbsent(win.GetIpInterfaceEntry(&row)) {
+			return true // also if Windows cannot tell
+		}
+	}
+	return false
+}
+
+// leftAdapter finds an active adapter of an earlier process. Its GUID is zero
+// if that process ended before it knew it.
+func leftAdapter(guid win.GUID) (bool, error) {
+	if guid != (win.GUID{}) {
+		var luid uint64
+		if nativeStatus(convertInterfaceGUIDToLUID, uintptr(unsafe.Pointer(&guid)), uintptr(unsafe.Pointer(&luid))) != nil {
+			return false, nil
+		}
+		return interfaceActive(luid), nil
+	}
+	found := false
+	err := eachAdapter(func(a *win.IpAdapterAddresses) bool {
+		found = strings.HasPrefix(win.UTF16PtrToString(a.FriendlyName), adapterPrefix) && interfaceActive(a.Luid)
+		return !found
+	})
+	return found, err
 }
 
 func interfaceRoutes(luid uint64) ([]win.MibIpForwardRow2, error) {
@@ -126,9 +158,25 @@ func interfaceRoutes(luid uint64) ([]win.MibIpForwardRow2, error) {
 	return routes, nil
 }
 
-func interfaceDNS(luid uint64) ([]netip.Addr, error) {
+func interfaceDNS(luid uint64) (addrs []netip.Addr, err error) {
+	err = errors.Join(eachAdapter(func(a *win.IpAdapterAddresses) bool {
+		if a.Luid != luid {
+			return true
+		}
+		addrs, err = adapterDNS(a)
+		luid = 0
+		return false
+	}), err)
+	if err == nil && luid != 0 {
+		err = errors.New("owned adapter missing from IP Helper DNS table")
+	}
+	return addrs, err
+}
+
+// eachAdapter calls f for the adapters of this computer until it returns false.
+func eachAdapter(f func(*win.IpAdapterAddresses) bool) error {
 	const flags = win.GAA_FLAG_SKIP_UNICAST | win.GAA_FLAG_SKIP_ANYCAST | win.GAA_FLAG_SKIP_MULTICAST |
-		win.GAA_FLAG_SKIP_FRIENDLY_NAME | win.GAA_FLAG_INCLUDE_ALL_INTERFACES
+		win.GAA_FLAG_INCLUDE_ALL_INTERFACES
 	size := uint32(15 * 1024) // Recommended initial size for GetAdaptersAddresses.
 	for attempt := 0; attempt < 3 && size <= 8<<20; attempt++ {
 		buf := make([]byte, size)
@@ -138,38 +186,40 @@ func interfaceDNS(luid uint64) ([]netip.Addr, error) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("list adapter DNS servers: %w", err)
+			return fmt.Errorf("list adapters: %w", err)
 		}
-		addrs, err := adapterDNS(head, luid)
+		for a := head; a != nil && f(a); a = a.Next {
+		}
 		runtime.KeepAlive(buf)
-		return addrs, err
+		return nil
 	}
-	return nil, errors.New("adapter DNS table changed size or exceeded its limit")
+	return errors.New("the adapter table changed its size or exceeded its limit")
 }
 
-func adapterDNS(head *win.IpAdapterAddresses, luid uint64) ([]netip.Addr, error) {
-	for adapter := head; adapter != nil; adapter = adapter.Next {
-		if adapter.Luid != luid {
+var unsetDNS = netip.MustParsePrefix("fec0:0:0:ffff::/64")
+
+func adapterDNS(adapter *win.IpAdapterAddresses) ([]netip.Addr, error) {
+	var addrs []netip.Addr
+	for server := adapter.FirstDnsServerAddress; server != nil; server = server.Next {
+		if server.Address.Sockaddr == nil || server.Address.SockaddrLength < 0 {
+			return nil, errors.New("invalid adapter DNS server address")
+		}
+		ip, ok := netip.AddrFromSlice(server.Address.IP())
+		if !ok {
+			return nil, errors.New("invalid adapter DNS server address family")
+		}
+		// Windows lists these obsolete addresses on every adapter that has
+		// no IPv6 server. Nothing answers there.
+		if unsetDNS.Contains(ip) {
 			continue
 		}
-		var addrs []netip.Addr
-		for server := adapter.FirstDnsServerAddress; server != nil; server = server.Next {
-			if server.Address.Sockaddr == nil || server.Address.SockaddrLength < 0 {
-				return nil, errors.New("invalid adapter DNS server address")
+		if ip.Is6() {
+			scope := (*win.RawSockaddrInet6)(unsafe.Pointer(server.Address.Sockaddr)).Scope_id
+			if scope != 0 {
+				ip = ip.WithZone(strconv.FormatUint(uint64(scope), 10))
 			}
-			ip, ok := netip.AddrFromSlice(server.Address.IP())
-			if !ok {
-				return nil, errors.New("invalid adapter DNS server address family")
-			}
-			if ip.Is6() {
-				scope := (*win.RawSockaddrInet6)(unsafe.Pointer(server.Address.Sockaddr)).Scope_id
-				if scope != 0 {
-					ip = ip.WithZone(strconv.FormatUint(uint64(scope), 10))
-				}
-			}
-			addrs = append(addrs, ip.Unmap())
 		}
-		return addrs, nil
+		addrs = append(addrs, ip.Unmap())
 	}
-	return nil, errors.New("owned adapter missing from IP Helper DNS table")
+	return addrs, nil
 }

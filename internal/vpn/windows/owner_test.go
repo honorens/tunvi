@@ -16,30 +16,6 @@ const testLink = "vless://00112233-4455-4677-8899-aabbccddeeff@vpn.example.com:4
 	"&mode=packet-up&security=tls&sni=vpn.example.com&fp=firefox&alpn=h2%2Chttp%2F1.1" +
 	"&host=vpn.example.com#tunvi-vpn.example.com"
 
-func TestNativeAcceptanceRequiresExplicitOptInAndControlledIPv4(t *testing.T) {
-	for _, tc := range []struct {
-		mode uint32
-		dns  string
-		want bool
-		fail bool
-	}{
-		{0, "", false, false},
-		{0, "10.80.1.53", false, false},
-		{1, "10.80.1.53", true, false},
-		{1, "", false, true},
-		{1, "127.0.0.1", false, true},
-		{1, "239.0.0.53", false, true},
-		{1, "::ffff:10.80.1.53", false, true},
-		{1, "10.80.1.053", false, true},
-		{2, "10.80.1.53", false, true},
-	} {
-		got, err := acceptanceDNS(tc.mode, tc.dns)
-		if got.IsValid() != tc.want || (err != nil) != tc.fail {
-			t.Errorf("native opt-in (%d, %q): got %v (%v)", tc.mode, tc.dns, got, err)
-		}
-	}
-}
-
 func TestOwnerFencesLateStartAndStop(t *testing.T) {
 	entered := make(chan reportState, 2)
 	canceled := make(chan struct{}, 2)

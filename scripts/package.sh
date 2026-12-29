@@ -15,7 +15,7 @@ LDFLAGS='-s -w'
 IFS=. read -r MAJOR MINOR PATCH <<<"$VERSION"
 FULL_VERSION="$VERSION.$((MAJOR * 10000 + MINOR * 100 + PATCH))"
 mkdir -p dist
-TMP=$(mktemp -d); trap 'rm -rf "$TMP" cmd/tunvi-app/*.syso dist/*.idsig' EXIT
+TMP=$(mktemp -d); trap 'rm -rf "$TMP" cmd/tunvi-app/*.syso internal/vpn/windows/payload.zip dist/*.idsig' EXIT
 gogio() { go tool gogio -appid "$APP_ID" -version "$FULL_VERSION" -name Tunvi -ldflags "$LDFLAGS" "$@" ./cmd/tunvi-app; }
 
 case "${1:-}" in
@@ -60,12 +60,8 @@ case "${1:-}" in
     ;;
   windows)
     for arch in amd64 arm64; do
-      if [[ ${TUNVI_VPN_PREVIEW:-0} == 1 ]]; then
-        gogio -target windows -arch "$arch" -minsdk 10 -tags tunvi_windows_preview -o "$TMP/Tunvi.exe"
-        bash scripts/windows-package.sh "$arch" "$TMP/Tunvi.exe" dist
-      else
-        gogio -target windows -arch "$arch" -minsdk 10 -o "dist/Tunvi-windows-$arch.exe"
-      fi
+      bash scripts/windows-payload.sh "$arch"
+      gogio -target windows -arch "$arch" -minsdk 10 -tags tunvi_windows_vpn -o "dist/Tunvi-windows-$arch.exe"
     done
     ;;
   linux)

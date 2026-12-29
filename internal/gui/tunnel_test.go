@@ -85,3 +85,29 @@ func BenchmarkFrame(b *testing.B) {
 		frame()
 	}
 }
+
+// The glow of a lamp ends where the lamp ends. The rectangle that shows it
+// must not cut a corner off its sides.
+func TestLampRectanglesHoldTheGlow(t *testing.T) {
+	s := newTunnelWall(darkColors, 400, 300)
+	for _, tt := range []struct {
+		name  string
+		glows [4]beam
+		// The axis on which the lamp is cut, and the limit across it.
+		along, across func(x, y float32) float32
+		cut, reach    float32
+	}{
+		{"ceiling", s.ceilingGlow, func(_, y float32) float32 { return -y }, func(x, _ float32) float32 { return x }, .866, ceilingReach},
+		{"wall", s.wallGlow, func(x, _ float32) float32 { return x }, func(_, y float32) float32 { return y }, .98, wallReach},
+	} {
+		for i, glow := range tt.glows {
+			for _, side := range []float32{-1, 1} {
+				x, y := glow.at.X+side*glow.side.X, glow.at.Y+side*glow.side.Y
+				// Follow the edge of the glow to the near end of the lamp.
+				if across := tt.across(x, y) * tt.cut / tt.along(x, y); across > tt.reach || across < 0 {
+					t.Errorf("%s glow %d reaches %.3f, but the rectangle ends at %.3f", tt.name, i, across, tt.reach)
+				}
+			}
+		}
+	}
+}

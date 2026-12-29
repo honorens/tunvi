@@ -371,7 +371,8 @@ func (a *App) filesStage(gtx layout.Context) {
 		name, glyph, copied = "Copied", checkGlyph, true
 		gtx.Execute(op.InvalidateCmd{At: until})
 	}
-	rows := []layout.FlexChild{layout.Rigid(a.row(&s.link, a.tr(name), "", linkGlyph, glyph, copied))}
+	// The rows share the height of the stage.
+	rows := []layout.FlexChild{layout.Flexed(1, a.row(&s.link, a.tr(name), "", linkGlyph, glyph, copied))}
 	if a.opts.SaveFile != nil {
 		for _, file := range []struct {
 			click *widget.Clickable
@@ -379,7 +380,7 @@ func (a *App) filesStage(gtx layout.Context) {
 			glyph inputGlyph
 		}{{&s.picture, "Save picture", pictureGlyph}, {&s.sound, "Save sound", soundGlyph}, {&s.text, "Save link as a file", textGlyph}} {
 			click := enabled(file.click, s.action == nil)
-			rows = append(rows, layout.Rigid(a.row(click, a.tr(file.name), "", file.glyph, downloadGlyph, s.action == file.click)))
+			rows = append(rows, layout.Flexed(1, a.row(click, a.tr(file.name), "", file.glyph, downloadGlyph, s.action == file.click)))
 		}
 	}
 	layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(10)}.Layout(gtx, rows...)

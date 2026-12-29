@@ -48,6 +48,11 @@ type dnsSettings struct {
 	profileDNS      *uint16
 }
 
+// ipInterfaceRowSize is the size of MIB_IPINTERFACE_ROW. The declaration in
+// x/sys is longer, because it gives the two offload bit fields at the end four
+// bytes instead of one. Everything before them is at the right place.
+const ipInterfaceRowSize = 168
+
 func preflightPolicy() error {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return errPolicy
@@ -65,7 +70,8 @@ func preflightPolicy() error {
 		return err
 	}
 	defer win.FreeMibTable(unsafe.Pointer(interfaces))
-	for _, row := range unsafe.Slice(&interfaces.Table[0], interfaces.NumEntries) {
+	for i := range interfaces.NumEntries {
+		row := (*win.MibIpInterfaceRow)(unsafe.Add(unsafe.Pointer(&interfaces.Table[0]), uintptr(i)*ipInterfaceRowSize))
 		if row.Connected != 0 && (row.ForwardingEnabled != 0 || row.WeakHostSend != 0 || row.WeakHostReceive != 0) {
 			return errPolicy
 		}
@@ -172,6 +178,7 @@ type adapterPolicy struct {
 	guid       win.GUID
 	dns        netip.Addr
 	changedDNS bool
+	ipv6       bool
 	routes     []win.MibIpForwardRow2
 	addrs      []win.MibUnicastIpAddressRow
 }
@@ -192,6 +199,9 @@ func (p *adapterPolicy) apply(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if addr.Is6() && !p.ipv6 {
+			continue
+		}
 		var row win.MibUnicastIpAddressRow
 		initAddress.Call(uintptr(unsafe.Pointer(&row)))
 		raw := rawIP(addr)
@@ -210,6 +220,9 @@ func (p *adapterPolicy) apply(ctx context.Context) error {
 	for _, prefix := range tunRoutes {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if prefix.Addr().Is6() && !p.ipv6 {
+			continue
 		}
 		var row win.MibIpForwardRow2
 		initRoute.Call(uintptr(unsafe.Pointer(&row)))

@@ -104,7 +104,7 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 		return vpn.CodeConnectFailed
 	}
 	_ = conn.Close()
-	if start.Err() != nil || n.journal.reconcile(true) != nil {
+	if start.Err() != nil || n.journal.reconcile() != nil {
 		return vpn.CodeConnectFailed
 	}
 	if err := n.journal.record(id, win.GUID{}, 0, n.dns); err != nil {
@@ -150,6 +150,10 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 	if err != nil {
 		return vpn.CodeConnectFailed
 	}
+	if4, if6, err := waitForInterfaces(start, s.LUID())
+	if err != nil {
+		return vpn.CodeConnectFailed
+	}
 	baseline, err := s.NetworkSnapshot()
 	if err != nil || len(baseline.DNSServers) != 0 || start.Err() != nil {
 		return vpn.CodeConnectFailed
@@ -158,13 +162,11 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 		return vpn.CodeConnectFailed
 	}
 	policy = &adapterPolicy{s: s, guid: baseline.GUID, dns: n.dns}
-	var if4 = win.MibIpInterfaceRow{Family: win.AF_INET, InterfaceLuid: s.LUID()}
-	var if6 = win.MibIpInterfaceRow{Family: win.AF_INET6, InterfaceLuid: s.LUID()}
-	if win.GetIpInterfaceEntry(&if4) != nil || win.GetIpInterfaceEntry(&if6) != nil ||
-		if4.InterfaceIndex == 0 || if6.InterfaceIndex == 0 || if4.NlMtu < 576 || if4.NlMtu > MaxPacketSize ||
+	if if4.NlMtu < 576 || if4.NlMtu > MaxPacketSize ||
 		physical.luid == s.LUID() || policy.exactAdapter() != nil {
 		return vpn.CodeUnsupported
 	}
+	policy.ipv6 = if6.InterfaceIndex != 0
 	wfp, err = installFirewall(s.LUID(), if4.InterfaceIndex, if6.InterfaceIndex, physical, target, n.dns)
 	if err != nil || start.Err() != nil {
 		return vpn.CodeConnectFailed
@@ -214,15 +216,38 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 		}
 	}
 
+	works := func(ctx context.Context) bool {
+		watch.rearm()
+		link, err := selectLink(endpoint, physical.index)
+		return err == nil && link == physical && check(ctx)
+	}
+	// Networks change all the time: an address lease is renewed, Wi-Fi drops
+	// for a moment. The firewall keeps all traffic in the tunnel meanwhile, so
+	// it is safe to wait until the same physical link works again.
+	settled := func(ctx context.Context) bool {
+		for ctx.Err() == nil {
+			if works(ctx) {
+				return true
+			}
+			select {
+			case <-ctx.Done():
+			case <-tunnel.Done():
+				return false
+			case <-time.After(retryPause):
+			}
+		}
+		return false
+	}
+
 	// No health is published for a successful Wintun, engine, route or
 	// transport open alone. The DNS exchange must be observed on both sides
 	// of the actual Wintun ring and received on a VPN-bound UDP socket.
-	if !check(start) {
+	if !settled(start) {
 		return vpn.CodeProbeFailed
 	}
 	cancelStart()
 	publishHealthy := func() {
-		expires := time.Now().Add(11 * time.Second)
+		expires := time.Now().Add(checkPeriod + 5*time.Second)
 		publish(vpn.Connected, func() bool {
 			select {
 			case <-tunnel.Done():
@@ -233,7 +258,7 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 		})
 	}
 	publishHealthy()
-	ticker := time.NewTicker(10 * time.Second)
+	ticker := time.NewTicker(checkPeriod)
 	defer ticker.Stop()
 	for {
 		select {
@@ -242,15 +267,48 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 		case <-tunnel.Done():
 			return vpn.CodeConnectFailed
 		case <-watch.event:
-			// Do not carry verification or physical exceptions across
-			// network changes. A new explicit attempt resolves afresh.
-			return vpn.CodeConnectFailed
 		case <-ticker.C:
-			publish(vpn.Reconnecting, nil)
-			if !check(ctx) {
-				return vpn.CodeProbeFailed
-			}
+		}
+		if works(ctx) {
 			publishHealthy()
+			continue
+		}
+		publish(vpn.Reconnecting, nil)
+		recovery, stop := context.WithTimeout(ctx, recoveryTime)
+		ok := settled(recovery)
+		stop()
+		if !ok {
+			return vpn.CodeProbeFailed
+		}
+		publishHealthy()
+	}
+}
+
+const (
+	checkPeriod  = 10 * time.Second
+	recoveryTime = 45 * time.Second
+	retryPause   = 500 * time.Millisecond
+)
+
+// waitForInterfaces returns the IP settings of a new adapter, which Windows
+// adds a moment later. IPv6 may be turned off on this computer; its row then
+// stays empty, and the firewall blocks IPv6 altogether.
+func waitForInterfaces(ctx context.Context, luid uint64) (if4, if6 win.MibIpInterfaceRow, err error) {
+	const limit4, limit6 = 10 * time.Second, 3 * time.Second
+	for begin := time.Now(); ; {
+		if4 = win.MibIpInterfaceRow{Family: win.AF_INET, InterfaceLuid: luid}
+		if6 = win.MibIpInterfaceRow{Family: win.AF_INET6, InterfaceLuid: luid}
+		err4, err6 := win.GetIpInterfaceEntry(&if4), win.GetIpInterfaceEntry(&if6)
+		if err6 != nil {
+			if6 = win.MibIpInterfaceRow{}
+		}
+		if waited := time.Since(begin); err4 == nil && (err6 == nil || waited > limit6) || waited > limit4 {
+			return if4, if6, err4
+		}
+		select {
+		case <-ctx.Done():
+			return if4, if6, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
 }
@@ -301,14 +359,17 @@ var (
 	activeRouteWatch atomic.Pointer[routeWatch]
 	routeWatchCB     = syscall.NewCallback(func(_, _, _ uintptr) uintptr {
 		if w := activeRouteWatch.Load(); w != nil && !w.changed.Swap(true) {
-			close(w.event)
+			select {
+			case w.event <- struct{}{}:
+			default:
+			}
 		}
 		return 0
 	})
 )
 
 func watchRoutes() (*routeWatch, error) {
-	w := &routeWatch{event: make(chan struct{})}
+	w := &routeWatch{event: make(chan struct{}, 1)}
 	if !activeRouteWatch.CompareAndSwap(nil, w) {
 		return nil, errPolicy
 	}
@@ -322,6 +383,15 @@ func watchRoutes() (*routeWatch, error) {
 		w.handles = append(w.handles, handle)
 	}
 	return w, nil
+}
+
+// rearm forgets the changes so far. What they did is checked afterwards.
+func (w *routeWatch) rearm() {
+	select {
+	case <-w.event:
+	default:
+	}
+	w.changed.Store(false)
 }
 
 func (w *routeWatch) close() (err error) {

@@ -11,7 +11,10 @@ import (
 	win "golang.org/x/sys/windows"
 )
 
-const ringCapacity = 4 << 20
+const (
+	ringCapacity  = 4 << 20
+	adapterPrefix = "Tunvi "
+)
 
 var opened atomic.Bool
 
@@ -80,7 +83,7 @@ func Open() (_ *Session, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("generate Wintun adapter name: %w", err)
 	}
-	name := win.StringToUTF16Ptr("Tunvi " + id.String())
+	name := win.StringToUTF16Ptr(adapterPrefix + id.String())
 	kind := win.StringToUTF16Ptr("Tunvi")
 	handle, _, callErr := syscall.SyscallN(r.api.createAdapter, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(kind)), 0)
 	if handle == 0 {

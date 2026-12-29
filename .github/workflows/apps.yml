@@ -47,8 +47,28 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: go test ./internal/desktop ./internal/vpn/windows ./cmd/tunvi-windows-service
-      - name: Build the native service client
-        run: go build -tags tunvi_windows_preview ./cmd/tunvi-app
+      - name: Build the app
+        run: go build ./cmd/tunvi-app
+
+  windows-service:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: app-windows-X64, path: dist }
+      - name: Install, repair and remove the VPN service
+        shell: pwsh
+        run: |
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          foreach ($attempt in 1..2) {
+            $setup = Start-Process dist/Tunvi-windows-amd64.exe "-setup-vpn-service $sid" -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Setup failed with $($setup.ExitCode)" }
+            if ((Get-Service TunviVPN).Status -ne 'Running') { throw 'The service does not run' }
+          }
+          $service = "$env:ProgramFiles\Tunvi\VPN\tunvi-windows-service.exe"
+          $remove = Start-Process $service -ArgumentList '-uninstall' -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Removal failed with $($remove.ExitCode)" }
+          if (Get-Service TunviVPN -ErrorAction SilentlyContinue) { throw 'The service is still registered' }
 
   linux-policy:
     runs-on: ubuntu-latest

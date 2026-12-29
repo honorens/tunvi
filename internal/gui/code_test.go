@@ -21,10 +21,15 @@ func TestShortCodeStartsSearch(t *testing.T) {
 		}
 		return profile.Parse(sampleVPLink)
 	}
+	digitKeyboard := false
+	h.opts.DigitKeyboard = func(on bool) { digitKeyboard = on }
 	openVPNFromWelcome(t, h)
 	h.vpn.digits.Click()
 	h.frame()
 	h.frame()
+	if !digitKeyboard {
+		t.Fatal("the usual keyboard was opened for digits")
+	}
 	h.code.field.SetText("48291٤") // an Arabic digit
 	h.frame()
 	if got := h.code.field.Text(); got != "482 914" {
@@ -37,6 +42,9 @@ func TestShortCodeStartsSearch(t *testing.T) {
 	h.code.field.SetText("482 915")
 	h.frame()
 	waitForServer(t, h)
+	if digitKeyboard {
+		t.Fatal("other fields got the digit keyboard")
+	}
 	if <-codes != "482914" || <-codes != "482915" {
 		t.Fatal("unexpected codes")
 	}

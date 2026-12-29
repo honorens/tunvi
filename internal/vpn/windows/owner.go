@@ -22,6 +22,9 @@ type tunnelOwner struct {
 	code    vpn.Code
 	closed  bool
 	run     tunnelRunner
+	// broken receives a value when a cleanup could not be confirmed. A new
+	// process starts without anything that this one still holds.
+	broken chan struct{}
 }
 
 type ownedAttempt struct {
@@ -86,6 +89,10 @@ func (o *tunnelOwner) start(id attemptID, req vpn.Request) vpn.Code {
 			o.state = vpn.Idle
 		case vpn.CodeCleanupFailed:
 			o.state = vpn.Disconnecting // Unconfirmed cleanup is not terminal.
+			select {
+			case o.broken <- struct{}{}:
+			default:
+			}
 		default:
 			o.state = vpn.Failed
 		}

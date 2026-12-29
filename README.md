@@ -81,7 +81,7 @@ curl -fsSL https://github.com/honorens/tunvi/releases/latest/download/install.sh
 | **Android** | v2rayNG | [Download](https://github.com/2dust/v2rayNG/releases/latest) (the file ending in `universal.apk`) |
 | | or Happ | [Download](https://github.com/Happ-proxy/happ-android/releases/latest/download/Happ.apk) |
 | **iPhone, iPad** | Happ | [App Store](https://apps.apple.com/app/happ-proxy-utility/id6504287215) |
-| **Windows** | v2rayN | [Download](https://github.com/2dust/v2rayN/releases/latest/download/v2rayN-windows-64.zip) |
+| **Windows** | Tunvi itself | Press the power button and choose **Yes** once |
 | **macOS** (M1 and newer) | v2rayN | [Download](https://github.com/2dust/v2rayN/releases/latest/download/v2rayN-macos-arm64.dmg) |
 | **Linux** | v2rayN | [Download](https://github.com/2dust/v2rayN/releases/latest/download/v2rayN-linux-64.deb) |
 

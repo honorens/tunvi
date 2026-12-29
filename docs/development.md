@@ -19,7 +19,7 @@ The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, n
 | `make test` | Go race tests, every screen rendered, and Python 3.9+ site ownership and rollback tests |
 | `make e2e` | Docker tests: all server modes, standalone and shared installations over SSH |
 | `make app` | run the graphical app |
-| `make assets` | rebuild the bundled fonts and flags after changing `internal/gui/locales` |
+| `make assets` | rebuild the bundled fonts, flags and icons after changing `internal/gui/locales` or `docs/images/icon.svg` |
 | `make screenshots` | render the images in `docs/images/screens` |
 | `make package-<target>` | release files in `dist/`: `cli`, `npm` (after `cli`), `macos`, `windows`, `linux`, `android` |
 | `make ios` | generate `ios/Tunvi.xcodeproj` with the embedded Packet Tunnel |
@@ -44,7 +44,8 @@ code cannot be guessed offline. The sender replaces a code after five wrong ones
 because listening would open a firewall question. The
 invitation landing page in `site/open` is served by `pages.yml`; the access link is
 in the URL fragment, not sent in the HTTP request. The browser opens the native
-`tunvi://` handler only after a tap. To test the page: `node --test site/open/open.test.cjs`.
+`tunvi://` handler only after a tap. `tunnel.js` draws the tunnel of the app in a WebGL shader, and
+`strings.js` holds the translations. To test the page: `node --test site/open/open.test.cjs`.
 
 The tunnel is baked into images once per window size (`internal/gui/tunnel_bake.go`), and a frame
 mostly copies rectangles from them. Keep it that way: in Gio every path, scaled image or stroke in a
@@ -56,9 +57,9 @@ that every language has the same strings and that the bundled fonts contain thei
 
 Android needs `ANDROID_HOME` with an NDK, platform 36 and build-tools 36.0.0, and Java 17+.
 `TUNVI_VPN_PREVIEW=1 make package-android` builds the isolated Android host for device tests.
-Use that same variable with `make package-linux` or `make package-windows` for native VPN
-bundles. These are administrator-managed previews, not auto-installers. See the
-[platform notes](vpn-preview.md) before installing. On macOS the portable app is
+Use that same variable with `make package-linux` for the native VPN bundle, an
+administrator-managed preview. See the [platform notes](vpn-preview.md) before installing.
+`make package-windows` embeds the [VPN service](../internal/vpn/windows/README.md) in the app. On macOS the portable app is
 the default; the [VPN build](../macos/README.md) needs separate provisioning profiles.
 
 ## iOS / iPadOS builds

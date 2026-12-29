@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/honorens/tunvi/internal/vpn"
 	win "golang.org/x/sys/windows"
@@ -17,8 +18,11 @@ const ServiceName = "TunviVPN"
 // RunService enters the SCM dispatcher. There is no interactive or elevated
 // console mode and no command-line configuration.
 func RunService() error {
+	if len(os.Args) == 2 && os.Args[1] == uninstallArgument {
+		return Uninstall()
+	}
 	if len(os.Args) != 1 {
-		return errors.New("TunviVPN takes no command-line arguments")
+		return errors.New("TunviVPN takes no other command-line arguments")
 	}
 	return svc.Run(ServiceName, ownerService{})
 }
@@ -31,7 +35,7 @@ func (ownerService) Execute(args []string, requests <-chan svc.ChangeRequest, st
 		ipcFailure      = 2
 		cleanupFailure  = 3
 	)
-	statuses <- svc.Status{State: svc.StartPending, WaitHint: 5000}
+	statuses <- svc.Status{State: svc.StartPending, WaitHint: uint32((adapterRemovalTime + 5*time.Second) / time.Millisecond)}
 	if len(args) != 1 || !strings.EqualFold(args[0], ServiceName) {
 		return true, badInstallation
 	}
@@ -77,6 +81,10 @@ func (ownerService) Execute(args []string, requests <-chan svc.ChangeRequest, st
 				return true, cleanupFailure
 			}
 			return true, ipcFailure
+		case <-tunnel.broken:
+			cancel()
+			<-done
+			return true, cleanupFailure // the recovery actions start it again
 		case request, ok := <-requests:
 			switch {
 			case !ok || request.Cmd == svc.Stop || request.Cmd == svc.Shutdown:

@@ -252,6 +252,12 @@ func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, en
 				}
 			}
 			tunInterface := wfpScalar(ifIndexField, 3, uintptr(tunIndex))
+			if tunIndex == 0 { // no IPv6 on this computer: only loopback
+				if err := errors.Join(add(layer, 15, true, loopback), add(layer, 0, false)); err != nil {
+					return err
+				}
+				continue
+			}
 			if layer == outTransport4 {
 				if err := dnsOnly(layer, tunInterface); err != nil {
 					return err

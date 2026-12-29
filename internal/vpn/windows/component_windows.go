@@ -13,9 +13,6 @@ import (
 )
 
 const (
-	serviceExe = "tunvi-windows-service.exe"
-	dllName    = "wintun.dll"
-
 	fileDeleteChild     = 0x40
 	trustedInstallerSID = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 )
