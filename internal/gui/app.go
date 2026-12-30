@@ -24,6 +24,7 @@ import (
 
 	"github.com/honorens/tunvi/internal/camera"
 	"github.com/honorens/tunvi/internal/clients"
+	"github.com/honorens/tunvi/internal/country"
 	"github.com/honorens/tunvi/internal/deploy"
 	"github.com/honorens/tunvi/internal/invite"
 	"github.com/honorens/tunvi/internal/vpn"
@@ -67,6 +68,18 @@ type Options struct {
 	// Menu receives the content of the tray menu whenever it changes. It is
 	// called with the app locked, so it must return at once.
 	Menu func(Menu)
+	// SetProtection makes the system connect when the device starts, also
+	// without the app. It is nil where VPN is.
+	SetProtection func(context.Context, vpn.Protection) error
+	// AutostartAtConnect tells that such a start repeats the last connection,
+	// so that the setting only moves without one.
+	AutostartAtConnect bool
+	// SystemProtection opens the VPN settings of a system that can block all
+	// traffic outside the VPN by itself. It is nil on the others.
+	SystemProtection func(context.Context) error
+	// Started tells that the system started the app with the device, without a
+	// window, to connect.
+	Started bool
 }
 
 type screen int
@@ -99,23 +112,27 @@ const (
 // App is the state of the app. It outlives the window: with the window closed,
 // Run alone applies updates. Exported methods may be called from any goroutine.
 type App struct {
-	mu      sync.Mutex // guards everything below, except updates
-	backend Backend
-	opts    Options
-	theme   *material.Theme
-	tunnel  tunnel
-	sheet   sheet
-	dial    dial
-	scanner scanner
-	export  sharing
-	code    codeEntry
-	updates chan func()
-	prefs   preferences
-	lang    string
-	strings map[string]string // translations into lang
-	tooltip tooltip
-	menu    Menu
-	prefErr bool
+	mu        sync.Mutex // guards everything below, except updates
+	backend   Backend
+	opts      Options
+	theme     *material.Theme
+	tunnel    tunnel
+	sheet     sheet
+	dial      dial
+	scanner   scanner
+	export    sharing
+	code      codeEntry
+	updates   chan func()
+	prefs     preferences
+	lang      string
+	strings   map[string]string // translations into lang
+	countries country.Namer     // names in lang
+	tooltip   tooltip
+	menu      Menu
+	prefErr   bool
+	// protected closes once the last call of SetProtection is over.
+	protected  chan struct{}
+	protectErr bool
 
 	screen     screen
 	cancel     context.CancelFunc
@@ -137,6 +154,8 @@ type App struct {
 	themeChoices                        [2]widget.Clickable
 	motionChoices                       [2]widget.Clickable
 	reality, allowRU, replace           widget.Bool
+	killSwitch, autoConnect, autostart  widget.Bool
+	systemProtection                    widget.Clickable
 
 	scanBackdrop gesture.Click
 
@@ -165,6 +184,10 @@ func New(backend Backend, opts Options) (*App, error) {
 	a.applyPreferences()
 	if a.opts.Invalidate == nil {
 		a.opts.Invalidate = func() {}
+	}
+	a.vpn.auto = opts.Started || a.prefs.AutoConnect
+	if a.prefs.Autostart {
+		a.protect() // the app may have moved since
 	}
 	a.languageChoices = make([]widget.Clickable, len(languages))
 	a.clients = make([]widget.Clickable, len(opts.Clients))
@@ -445,6 +468,11 @@ func (a *App) progress() float32 {
 // Run applies the results of background work and follows the VPN until the
 // context ends, also while there is no window to draw.
 func (a *App) Run(ctx context.Context) {
+	if a.opts.Started {
+		a.mu.Lock()
+		a.loadServers() // there is no window that asks for them
+		a.mu.Unlock()
+	}
 	var session <-chan vpn.Snapshot
 	if a.opts.VPN != nil {
 		session = a.opts.VPN.Observe(ctx)

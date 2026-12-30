@@ -21,6 +21,7 @@ func (h *host) closed() bool           { return false }
 func (h *host) setMinimized(bool)      {}
 func (h *host) close()                 {}
 func (h *host) openForInvite()         {}
+func (h *host) hide() bool             { return true }
 
 func (h *host) invalidate() {
 	if w := h.window.Load(); w != nil {

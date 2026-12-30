@@ -122,6 +122,9 @@ func installOptions(i *Inspection, args []string, newLink bool) ([]string, map[s
 	if r.AllowRU {
 		env["BLOCK_RU"] = "0"
 	}
+	if r.Name != "" {
+		env["TUNVI_NAME"] = r.Name
+	}
 	if domain == "" {
 		env["DEFAULT_DOMAIN"] = i.Domain
 	} else {

@@ -5,6 +5,7 @@ package main
 #include <stdlib.h>
 #include "TunviKeyboard.h"
 #include "TunviProfile.h"
+#include "TunviVPN.h"
 
 extern void tunviProfileReply(uint64_t id, int32_t code, void *bytes, size_t length);
 static inline void tunviProfileCallback(uint64_t id, int32_t code, const void *bytes, size_t length) {
@@ -36,6 +37,8 @@ type appleServerVault struct{}
 func configureVPN(opts *gui.Options) {
 	if appleVPNAvailable() {
 		opts.VPN = vpn.NewSession(appleDriver{}, vpn.Options{})
+		opts.SetProtection = setOnDemand
+		opts.AutostartAtConnect = true
 	}
 	opts.Vault = appleServerVault{}
 	opts.ScanFile = scanAppleFile
@@ -44,6 +47,12 @@ func configureVPN(opts *gui.Options) {
 	opts.DigitKeyboard = func(on bool) { C.TunviKeyboardDigits(C.bool(on)) }
 	configureAudio(opts)
 	configureNearby(opts, nearby.Interfaces)
+}
+
+// setOnDemand makes the next connection one that iOS keeps up by itself, also
+// after a restart of the device. iOS never starts the app for that.
+func setOnDemand(ctx context.Context, p vpn.Protection) error {
+	return appleVPNCommand(ctx, C.TunviVPNAutostart, vpn.Request{KillSwitch: p.Autostart})
 }
 
 type appleProfileReply struct {

@@ -16,6 +16,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.RouteInfo;
+import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Handler;
@@ -27,19 +28,22 @@ import org.gioui.TunviActivity;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Owns route installation, the native engine and its foreground lifetime in :vpn. */
 public final class TunviVpnService extends VpnService {
     static final String START = "app.tunvi.START_VPN", STOP = "app.tunvi.STOP_VPN";
-    static final String TOKEN = "token", LINK = "link", HOST = "host";
+    /** Starts the selected server without the app. Android sends SERVICE_INTERFACE for an always-on VPN. */
+    static final String RESUME = "app.tunvi.RESUME_VPN";
+    static final String TOKEN = "token", LINK = "link", HOST = "host", KILL_SWITCH = "killSwitch";
     private static final String CHANNEL = "vpn";
     private static final String TUN_IPV4 = "10.103.0.2", TUN_IPV6 = "fd71:756e:7669::2";
     private static final String PRIMARY_DNS = "1.1.1.1", SECONDARY_DNS = "1.0.0.1";
     private static final int NOTIFICATION = 1, MTU = 1280;
-    private static final long START_TIMEOUT = 32_000, STOP_TIMEOUT = 8_000, PROBE_INTERVAL = 20_000;
-    private static final long PROBE_TIMEOUT = 9_000, RETRY_DELAY = 1_500;
+    private static final long START_TIMEOUT = 32_000, BOOT_TIMEOUT = 300_000, STOP_TIMEOUT = 8_000, PROBE_INTERVAL = 20_000;
+    private static final long PROBE_TIMEOUT = 9_000, RETRY_DELAY = 1_500, MAX_RETRY_DELAY = 30_000;
 
     private final Handler main = VpnControl.MAIN;
     private final ExecutorService engine = Executors.newSingleThreadExecutor();
@@ -48,12 +52,15 @@ public final class TunviVpnService extends VpnService {
     private ConnectivityManager connectivity;
     private NotificationManager notifications;
     private boolean callbackRegistered, foreground, finishing, recovering, stoppingEngine;
+    private boolean killSwitch, holding; // holding: a failure keeps the TUN, which then leads nowhere
+    private int failures; // since the last verified connection
     private String token, link, host;
     private ParcelFileDescriptor tun; // Java's copy holds strict routes during a restart.
     private int terminalCode, lastStartId;
     private volatile Attempt active;
+    private Underlying tried; // the network of the last attempt
     private long nextAttempt;
-    private final Runnable deadline = () -> finish(TIMEOUT);
+    private final Runnable deadline = () -> fail(TIMEOUT);
     private final Runnable retry = this::runAttempt;
     private final Runnable health = this::checkHealth;
 
@@ -93,12 +100,16 @@ public final class TunviVpnService extends VpnService {
             if (token == null) stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (intent == null || !START.equals(intent.getAction())) {
+        // A null intent: Android restarts the service after it killed the process.
+        String action = intent == null ? VpnProtection.wanted(this) ? RESUME : null : intent.getAction();
+        boolean unattended = RESUME.equals(action) || SERVICE_INTERFACE.equals(action);
+        if (!unattended && !START.equals(action)) {
             if (token == null) stopSelf(startId);
             return START_NOT_STICKY;
         }
-        String requested = intent.getStringExtra(TOKEN);
-        if (token != null) return START_NOT_STICKY;
+        if (token != null) return stickiness();
+        String requested = unattended ? UUID.randomUUID().toString() : intent.getStringExtra(TOKEN);
+        if (unattended && VpnControl.LEASE.reserve(requested) == OK) VpnControl.LEASE.handoff(requested);
         if (!VpnControl.LEASE.adopt(requested)) {
             // Satisfy the startForegroundService contract even for a canceled delivery.
             try {
@@ -112,10 +123,23 @@ public final class TunviVpnService extends VpnService {
             return START_NOT_STICKY;
         }
         token = requested;
-        link = intent.getStringExtra(LINK);
-        host = intent.getStringExtra(HOST);
-        intent.removeExtra(LINK);
-        intent.removeExtra(HOST);
+        failures = 0;
+        tried = null;
+        if (unattended) {
+            link = ServerStore.selected(this);
+            host = link == null ? null : Uri.parse(link).getHost();
+            killSwitch = VpnProtection.killSwitch(this);
+        } else {
+            link = intent.getStringExtra(LINK);
+            host = intent.getStringExtra(HOST);
+            intent.removeExtra(LINK);
+            intent.removeExtra(HOST);
+            killSwitch = intent.getBooleanExtra(KILL_SWITCH, true);
+            VpnProtection.setKillSwitch(this, killSwitch);
+        }
+        // Nobody watches an unattended start, so it is protected from the
+        // beginning. Another one is after the server has proved to work.
+        holding = killSwitch && unattended;
         boolean approved = true;
         try {
             approved = VpnService.prepare(this) == null;
@@ -131,14 +155,19 @@ public final class TunviVpnService extends VpnService {
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networks);
                 callbackRegistered = true;
-                main.postDelayed(deadline, START_TIMEOUT);
+                VpnProtection.setWanted(this, true);
+                // After a restart of the device the network takes a while.
+                recovering = unattended;
+                if (!holding) main.postDelayed(deadline, unattended ? BOOT_TIMEOUT : START_TIMEOUT);
                 runAttempt();
             }
         } catch (RuntimeException ignored) {
             finish(approved ? CONNECT_FAILED : PERMISSION_DENIED);
         }
-        return START_NOT_STICKY;
+        return stickiness();
     }
+
+    private int stickiness() { return killSwitch ? START_STICKY : START_NOT_STICKY; }
 
     private void promote(int state) {
         Notification notification = notification(state);
@@ -152,7 +181,7 @@ public final class TunviVpnService extends VpnService {
 
     private Notification notification(int state) {
         int text = state == CONNECTED ? R.string.vpn_connected : state == RECONNECTING
-                ? R.string.vpn_reconnecting : state == DISCONNECTING ? R.string.vpn_disconnecting
+                ? holding ? R.string.vpn_blocked : R.string.vpn_reconnecting : state == DISCONNECTING ? R.string.vpn_disconnecting
                 : R.string.vpn_connecting;
         PendingIntent show = PendingIntent.getActivity(this, 0, new Intent(this, TunviActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
@@ -190,20 +219,24 @@ public final class TunviVpnService extends VpnService {
         if (finishing || token == null || stoppingEngine || active != null || !VpnControl.LEASE.running(token)) return;
         try {
             Underlying network = underlying(null);
-            if (network == null) return; // A network callback or deadline will run next.
+            tried = network;
+            if (network == null && (!holding || tun != null)) return; // A network callback or deadline will run next.
+            Network[] below = network == null ? new Network[0] : new Network[]{network.network};
             if (tun == null) {
                 Builder builder = new Builder().setSession(getString(R.string.app_name)).setMtu(MTU)
                         .addAddress(TUN_IPV4, 32).addRoute("0.0.0.0", 0)
                         .addAddress(TUN_IPV6, 128).addRoute("::", 0)
                         .addDnsServer(PRIMARY_DNS).addDnsServer(SECONDARY_DNS)
-                        .setUnderlyingNetworks(new Network[]{network.network}).setBlocking(false);
+                        .setUnderlyingNetworks(below).setBlocking(false);
+                if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false); // as the network below
                 tun = builder.establish();
                 if (tun == null) {
                     finish(PERMISSION_DENIED);
                     return;
                 }
-            } else if (!setUnderlyingNetworks(new Network[]{network.network})) {
-                finish(CONNECT_FAILED);
+                if (network == null) return; // Nothing leaves the device until there is one.
+            } else if (!setUnderlyingNetworks(below)) {
+                fail(CONNECT_FAILED);
                 return;
             }
             Attempt attempt = new Attempt(++nextAttempt, token, network);
@@ -216,7 +249,7 @@ public final class TunviVpnService extends VpnService {
                 main.post(() -> bootstrapComplete(attempt, ip));
             });
         } catch (RuntimeException ignored) {
-            finish(CONNECT_FAILED);
+            fail(CONNECT_FAILED);
         }
     }
 
@@ -238,7 +271,7 @@ public final class TunviVpnService extends VpnService {
             if (recovering) {
                 recover();
             } else {
-                finish(CONNECT_FAILED);
+                fail(CONNECT_FAILED);
             }
             return;
         }
@@ -246,7 +279,7 @@ public final class TunviVpnService extends VpnService {
         try {
             dup = ParcelFileDescriptor.dup(tun.getFileDescriptor());
         } catch (IOException ignored) {
-            finish(CONNECT_FAILED);
+            fail(CONNECT_FAILED);
             return;
         }
         String profile = link;
@@ -287,11 +320,13 @@ public final class TunviVpnService extends VpnService {
         if (code == OK) {
             main.removeCallbacks(deadline);
             recovering = false;
+            failures = 0;
+            holding |= killSwitch;
             if (report(CONNECTED)) main.postDelayed(health, PROBE_INTERVAL);
         } else if (recovering && code != UNSUPPORTED) {
             recover();
         } else {
-            finish(code);
+            fail(code);
         }
     }
 
@@ -324,6 +359,10 @@ public final class TunviVpnService extends VpnService {
         if (finishing || token == null || stoppingEngine) return;
         Attempt attempt = active;
         if (attempt == null) {
+            // Only another network is a reason not to wait for the next retry.
+            Underlying now = underlying(null);
+            if (now == null || tried != null && tried.samePath(now)) return;
+            failures = 0;
             main.removeCallbacks(retry);
             runAttempt();
             return;
@@ -363,19 +402,28 @@ public final class TunviVpnService extends VpnService {
         if (!recovering) {
             recovering = true;
             main.removeCallbacks(deadline);
-            main.postDelayed(deadline, START_TIMEOUT);
+            if (!holding) main.postDelayed(deadline, START_TIMEOUT);
         }
+        failures++;
         main.removeCallbacks(health);
         try {
-            if (tun != null && !setUnderlyingNetworks(new Network[0])) {
+            if (tun != null && !setUnderlyingNetworks(new Network[0]) && !holding) {
                 finish(CONNECT_FAILED);
                 return;
             }
         } catch (RuntimeException ignored) {
-            finish(CONNECT_FAILED);
-            return;
+            if (!holding) {
+                finish(CONNECT_FAILED);
+                return;
+            }
         }
         stopEngine();
+    }
+
+    /** Ends the session, or keeps trying behind the kill switch if that can help. */
+    private void fail(int code) {
+        if (holding && code != UNSUPPORTED) recover();
+        else finish(code);
     }
 
     void stopFromControl(String request) {
@@ -393,6 +441,7 @@ public final class TunviVpnService extends VpnService {
         if (finishing || token == null) return;
         finishing = true;
         terminalCode = code;
+        VpnProtection.setWanted(this, false);
         VpnControl.LEASE.stop(token);
         updateNotification(DISCONNECTING);
         main.removeCallbacks(retry);
@@ -434,7 +483,8 @@ public final class TunviVpnService extends VpnService {
     private void stopped() {
         if (!finishing) {
             main.removeCallbacks(retry);
-            main.postDelayed(retry, RETRY_DELAY);
+            // Every retry wakes the radio, so they become rarer.
+            main.postDelayed(retry, Math.min(MAX_RETRY_DELAY, RETRY_DELAY << Math.min(failures, 5)));
             return;
         }
         close(tun);
@@ -445,6 +495,7 @@ public final class TunviVpnService extends VpnService {
         token = null;
         finishing = false;
         recovering = false;
+        holding = false;
         stopForeground(STOP_FOREGROUND_REMOVE);
         foreground = false;
         VpnControl.LEASE.finish(closed, terminalCode);
@@ -543,7 +594,7 @@ public final class TunviVpnService extends VpnService {
             Attempt entry = active;
             if (isCurrent(entry) && entry.id == attemptId) {
                 if (recovering || entry.verified()) recover();
-                else finish(CONNECT_FAILED);
+                else fail(CONNECT_FAILED);
             }
         });
     }

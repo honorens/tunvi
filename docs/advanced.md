@@ -74,6 +74,7 @@ destinations blackholed (`.ru`, `.su`, `.xn--p1ai`, `geoip:ru`).
 | `--mode tls\|reality\|proxy` | require a mode instead of automatic selection |
 | `--new-link` | replace all keys and apply the options below |
 | `--link`, `--uninstall` | show the link; remove everything except Docker |
+| `TUNVI_NAME=NL-2` | the [name in the apps](clients.md#names-and-countries) (CLI: `-name NL-2`); keeps the keys. By default the country of the server, which the installer asks Cloudflare for once; an own name is kept |
 | `BLOCK_RU=0` | do not blackhole Russian destinations (CLI: `-allow-ru`) |
 | `OUTBOUND_IP=203.0.113.7` | send traffic out through a second public IPv4 |
 | `GUARD=0` or `GUARD=1` | standalone only; enabled by default only when bootstrapping Docker |

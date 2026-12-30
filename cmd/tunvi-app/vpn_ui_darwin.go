@@ -17,5 +17,6 @@ func configureVPN(opts *gui.Options) {
 	opts.Camera = liveCamera
 	if appleVPNAvailable() {
 		opts.VPN = vpn.NewSession(appleDriver{}, vpn.Options{})
+		opts.SetProtection = setAutostart
 	}
 }

@@ -18,6 +18,7 @@ type vpnView struct {
 	servers            []*serverRow
 	selected           *serverRow
 	next               *serverRow // connects as soon as the current tunnel is down
+	auto               bool       // connects once the servers and the status are known
 	lastID             int
 	command            vpn.Code
 	problem            string // about the last import
@@ -160,9 +161,17 @@ func (a *App) updateServers(gtx layout.Context) {
 	}
 }
 
-// settle continues a move to another server once the old tunnel is down.
+// settle connects without a tap: when the app has started, and to another
+// server once the old tunnel is down.
 func (a *App) settle() {
 	v, s := &a.vpn, a.vpnSnapshot()
+	if v.auto && v.loaded && a.opts.VPN != nil && s != (vpn.Snapshot{State: vpn.Failed, Code: vpn.CodeStatusUnavailable}) {
+		v.auto = false
+		if v.canConnect(s) {
+			a.connectSelected()
+			s = a.vpnSnapshot()
+		}
+	}
 	if v.next == nil {
 		return
 	}
@@ -179,15 +188,18 @@ func (a *App) settle() {
 
 func (a *App) connectSelected() {
 	v := &a.vpn
+	v.auto = false
 	if v.selected != nil {
-		v.command = a.opts.VPN.Connect(vpn.Request{Profile: v.selected.profile, Policy: vpn.Strict})
+		v.command = a.opts.VPN.Connect(vpn.Request{
+			Profile: v.selected.profile, Policy: vpn.Strict, KillSwitch: a.prefs.KillSwitch,
+		})
 	}
 }
 
 // disconnect also withdraws a pending connection.
 func (a *App) disconnect() {
 	v, s := &a.vpn, a.vpnSnapshot()
-	v.next = nil
+	v.next, v.auto = nil, false
 	switch s.State {
 	case vpn.AwaitingPermission, vpn.Connecting:
 		v.command = a.opts.VPN.Cancel()
@@ -216,7 +228,9 @@ func parsedProfile(link string) profile.Profile {
 	return p
 }
 
-func vpnStatus(state vpn.State) string {
+const blockedStatus = "Reconnecting. The internet stays blocked until the VPN is back."
+
+func (a *App) vpnStatus(state vpn.State) string {
 	switch state {
 	case vpn.Idle:
 		return "Not connected"
@@ -227,6 +241,9 @@ func vpnStatus(state vpn.State) string {
 	case vpn.Connected:
 		return "Connected"
 	case vpn.Reconnecting:
+		if a.prefs.KillSwitch {
+			return blockedStatus
+		}
 		return "Reconnecting"
 	case vpn.Disconnecting:
 		return "Disconnecting"

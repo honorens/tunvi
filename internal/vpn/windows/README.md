@@ -37,7 +37,7 @@ nor its server list. The Wintun driver is shared with other programs and stays.
   restrictive ACLs and opens the canonical DLL without following reparse
   points or permitting `.local` redirection. Only the service loads the
   exact pinned DLL by absolute path with System32-only dependency lookup.
-- `\\.\pipe\TunviVPN.v2` is first-instance, message-mode and local-only.
+- `\\.\pipe\TunviVPN.v3` is first-instance, message-mode and local-only.
   SYSTEM owns it; the protected `Parameters\OwnerSID` grants exactly one
   account data I/O and read-control but not pipe instance creation. The
   client authenticates the pipe’s SYSTEM owner before writing and offers
@@ -45,9 +45,9 @@ nor its server list. The Wintun driver is shared with other programs and stays.
   of the actual message by exact `TokenUser` SID and reverts before parsing
   or doing work. Transactions are bounded to three seconds including
   connection contention.
-- One bounded binary request per pipe connection: `TNV`, byte `2`, then
-  operation `1` (query), `2` (start: 16-byte nonzero attempt ID, policy byte,
-  and validated link, at most 4096 bytes), or `3` (stop/cancel: attempt ID).
+- One bounded binary request per pipe connection: `TNV`, byte `3`, then
+  operation `1` (query), `2` (start: 16-byte nonzero attempt ID, policy byte, flags byte
+  with bit 0 for the kill switch, and validated link, at most 4096 bytes), or `3` (stop/cancel: attempt ID).
   Replies carry `op | 0x80`, safe state/code bytes and the current attempt ID
   for query only. No file paths, credentials, commands or engine logs are
   returned. The service does not persist profiles. The app’s vault owns
@@ -84,8 +84,13 @@ event, TCP bootstrap or engine start never confirms service health.
 The owner rechecks DNS and routes around probes every ten seconds and after every
 network change. If the same physical link does not carry the tunnel again
 within 45 seconds, it tears down. Until then the firewall keeps all other
-traffic blocked. Another link needs a new attempt; there is no automatic
-transport migration.
+traffic blocked.
+
+With the kill switch the owner then connects again, also over another link, with pauses from one to
+30 seconds. Before the firewall of the old tunnel closes, a second dynamic session takes over. It
+permits only loopback, DHCP, and TCP from this service to the pinned address of the server, and it
+closes after the firewall of the next tunnel is in place. Only a disconnect, a stopped service or an
+unconfirmed cleanup ends it.
 
 Append-only system effects are restricted to a fresh Wintun adapter, with
 route/address rollback compare-checked against the exact recorded rows.
@@ -94,8 +99,8 @@ flushes a protected registry journal with the attempt and, once available,
 its GUID/LUID and intended DNS address. The journal contains no profile or
 VPS address. Cleanup stops the probe and engine, restores per-adapter
 settings, removes the exact owned adapter, verifies GUID absence and
-releases the dynamic WFP session. The system routes normally afterwards;
-this is **not** an always-on kill switch.
+releases the dynamic WFP session. Without the kill switch the system routes
+normally afterwards.
 
 After a crash Windows releases the firewall objects at once, and the service starts
 again. It waits up to 20 seconds until the old adapter takes no part in

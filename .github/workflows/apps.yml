@@ -47,6 +47,9 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: go test ./internal/desktop ./internal/vpn/windows ./cmd/tunvi-windows-service
+      - name: Exercise the kill switch
+        run: go test ./internal/vpn/windows -run '^TestLockdown' -count=1 -v
+        env: { TUNVI_TEST_FIREWALL: "1" }
       - name: Build the app
         run: go build ./cmd/tunvi-app
 

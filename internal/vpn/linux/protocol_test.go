@@ -13,21 +13,23 @@ func TestControlPacketWireFormat(t *testing.T) {
 		wire   []byte
 		fds    int
 	}{
-		{Start, AppPeer, []byte{2, 1, 1, 2, 3, 4}, 0},
-		{Dial, AppPeer, []byte{2, 2}, 0},
-		{Stop, AppPeer, []byte{2, 3}, 0},
-		{TunReady, HelperPeer, []byte{2, 4, 1, 2, 3, 4}, 1},
-		{StreamReady, HelperPeer, []byte{2, 5}, 1},
-		{Stopped, HelperPeer, []byte{2, 6}, 0},
-		{RejectedUnsupported, HelperPeer, []byte{2, 7}, 0},
-		{RejectedBusy, HelperPeer, []byte{2, 8}, 0},
-		{FailedClean, HelperPeer, []byte{2, 9}, 0},
-		{Check, AppPeer, []byte{2, 10}, 0},
-		{Healthy, HelperPeer, []byte{2, 11}, 0},
-		{Ready, HelperPeer, []byte{2, 12}, 0},
+		{Start, AppPeer, []byte{3, 1, 1, 2, 3, 4, 1}, 0},
+		{Dial, AppPeer, []byte{3, 2}, 0},
+		{Stop, AppPeer, []byte{3, 3}, 0},
+		{TunReady, HelperPeer, []byte{3, 4, 1, 2, 3, 4}, 1},
+		{StreamReady, HelperPeer, []byte{3, 5}, 1},
+		{Stopped, HelperPeer, []byte{3, 6}, 0},
+		{RejectedUnsupported, HelperPeer, []byte{3, 7}, 0},
+		{RejectedBusy, HelperPeer, []byte{3, 8}, 0},
+		{FailedClean, HelperPeer, []byte{3, 9}, 0},
+		{Check, AppPeer, []byte{3, 10}, 0},
+		{Healthy, HelperPeer, []byte{3, 11}, 0},
+		{Ready, HelperPeer, []byte{3, 12}, 0},
+		{Unhealthy, HelperPeer, []byte{3, 13}, 0},
+		{DialFailed, HelperPeer, []byte{3, 14}, 0},
 	}
 	for _, test := range tests {
-		packet := ControlPacket{Op: test.op}
+		packet := ControlPacket{Op: test.op, KillSwitch: test.op == Start}
 		if test.op == Start || test.op == TunReady {
 			packet.Endpoint = netip.MustParseAddr("1.2.3.4")
 		}
@@ -67,7 +69,7 @@ func TestControlPacketWireFormat(t *testing.T) {
 			t.Errorf("accepted trailing data on op %d", test.op)
 		}
 	}
-	for _, wire := range [][]byte{{1, 2}, {2, 0}, {2, 255}} {
+	for _, wire := range [][]byte{{1, 2}, {2, 2}, {3, 0}, {3, 255}, {3, 1, 1, 2, 3, 4, 2}} {
 		if _, err := DecodeControlPacket(wire, AppPeer, 0); err == nil {
 			t.Errorf("accepted unknown version or opcode: %v", wire)
 		}
@@ -87,7 +89,7 @@ func TestControlPacketEndpointValidation(t *testing.T) {
 		}
 		if addr.Is4() {
 			raw := addr.As4()
-			wire := append([]byte{2, 1}, raw[:]...)
+			wire := append(append([]byte{3, 1}, raw[:]...), 0)
 			if _, err := DecodeControlPacket(wire, AppPeer, 0); err == nil {
 				t.Errorf("decoded disallowed endpoint %s", text)
 			}
@@ -97,6 +99,7 @@ func TestControlPacketEndpointValidation(t *testing.T) {
 		{Op: Start},
 		{Op: Dial, Endpoint: netip.MustParseAddr("1.2.3.4")},
 		{Op: Stop, Endpoint: netip.MustParseAddr("1.2.3.4")},
+		{Op: Stop, KillSwitch: true},
 	} {
 		if _, _, err := EncodeControlPacket(packet, AppPeer); err == nil {
 			t.Errorf("encoded invalid packet %v", packet)
@@ -105,8 +108,8 @@ func TestControlPacketEndpointValidation(t *testing.T) {
 }
 
 func FuzzControlPacket(f *testing.F) {
-	f.Add([]byte{2, 1, 1, 2, 3, 4}, uint8(AppPeer), 0)
-	f.Add([]byte{2, 4, 1, 2, 3, 4}, uint8(HelperPeer), 1)
+	f.Add([]byte{3, 1, 1, 2, 3, 4, 1}, uint8(AppPeer), 0)
+	f.Add([]byte{3, 4, 1, 2, 3, 4}, uint8(HelperPeer), 1)
 	f.Add([]byte{1}, uint8(AppPeer), 0)
 	f.Fuzz(func(t *testing.T, data []byte, peer uint8, fdCount int) {
 		packet, err := DecodeControlPacket(data, ControlPeer(peer), fdCount)

@@ -208,6 +208,21 @@ func TestPolicyInIsolatedNamespace(t *testing.T) {
 		}
 		defer o.h.RuleDel(&rule)
 	}
+	// An uplink that goes down takes its route along; the kill switch repairs it.
+	o.plan = p
+	if err := o.h.LinkSetDown(uplink); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := getRoutes(o.h, p.relayTable()); err != nil || len(got) != 1 {
+		t.Fatalf("routes without the uplink: %+v, %v", got, err)
+	}
+	if err := o.h.LinkSetUp(uplink); err != nil {
+		t.Fatal(err)
+	}
+	o.repair(ctx)
+	if got, err := getRoutes(o.h, p.relayTable()); err != nil || len(got) != 2 {
+		t.Fatalf("routes after the repair: %+v, %v", got, err)
+	}
 	if !checkRules(o.h, &p) {
 		t.Fatal("kernel's rules do not match the policy")
 	}

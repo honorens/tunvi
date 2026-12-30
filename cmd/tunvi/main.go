@@ -77,6 +77,7 @@ func run(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.W
 		fmt.Fprint(stderr, "\nFor scripts using an address, set the password in TUNVI_PASSWORD.\n")
 	}
 	flags.StringVar(&c.request.Domain, "domain", "", "your own `name`, for example vpn.example.com (default: a free automatic one)")
+	flags.StringVar(&c.request.Name, "name", "", "`name` of the server in the apps, for example NL-2 (default: its country)")
 	flags.StringVar((*string)(&c.request.Mode), "mode", "", "`tls, reality or proxy` (default: auto)")
 	flags.StringVar(&c.keyFile, "key", "", "private SSH key `file` (default: your usual keys)")
 	flags.StringVar(&c.fingerprint, "fingerprint", "", "expected `SHA256:…` of the server, instead of asking")

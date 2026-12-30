@@ -21,7 +21,7 @@ const sampleVPLink = "vless://00000000-0000-4000-8000-000000000000@vpn.example.c
 	"&flow=xtls-rprx-vision&type=xhttp&path=%2F0123456789abcdef0123456789abcdef%2F" +
 	"&mode=packet-up&security=tls&sni=vpn.example.com&fp=firefox&alpn=h2%2Chttp%2F1.1&host=vpn.example.com#tunvi-test"
 
-var secondLink = strings.Replace(sampleVPLink, "#tunvi-test", "#Second", 1)
+var secondLink = strings.NewReplacer("vpn.example.com", "two.example.com", "#tunvi-test", "#Second").Replace(sampleVPLink)
 
 func cancelScan(context.Context) (profile.Profile, error) { return profile.Profile{}, context.Canceled }
 

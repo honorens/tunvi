@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/io/system"
@@ -55,6 +56,7 @@ func newHost(data string) *host {
 }
 
 func (h *host) configure(opts *gui.Options) {
+	opts.Started = opts.VPN != nil && startedWithSession()
 	h.tray.menu = make(chan gui.Menu, 1)
 	opts.Menu = func(m gui.Menu) {
 		// Only the latest content matters. The app calls this with its lock
@@ -79,6 +81,30 @@ func (h *host) start(ui *gui.App) {
 
 func (h *host) openForInvite() { h.open() }
 
+// hide keeps an app that the system has started in the tray until its window
+// is wanted. Without a tray the window opens at once. It reports false when
+// the app has to quit.
+func (h *host) hide() bool {
+	h.mu.Lock()
+	h.hasOpened = true // from now on open asks for a window
+	h.mu.Unlock()
+	// The tray of a desktop that is just starting may come late.
+	for deadline := time.Now().Add(30 * time.Second); !h.tray.visible(); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return true
+		}
+	}
+	return h.waitForWindow()
+}
+
+func (h *host) waitForWindow() bool {
+	showInDock(false)
+	<-h.wake
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.quitting
+}
+
 func (h *host) opened(w *app.Window) {
 	h.mu.Lock()
 	h.window, h.hasOpened, h.ready, h.minimized = w, true, false, false
@@ -96,11 +122,7 @@ func (h *host) closed() bool {
 	if quit || !h.tray.visible() {
 		return false
 	}
-	showInDock(false)
-	<-h.wake
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return !h.quitting
+	return h.waitForWindow()
 }
 
 func (h *host) setMinimized(minimized bool) {

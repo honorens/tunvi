@@ -278,7 +278,7 @@ func ServePrivileged(ctx context.Context, channel *ControlChannel) bool {
 	}
 	setupCancel()
 	if err == nil && ctx.Err() == nil {
-		o.run(ctx, cancel, ops, func(op ControlOp, address netip.Addr, file *os.File) bool {
+		o.run(ctx, cancel, start.KillSwitch, ops, func(op ControlOp, address netip.Addr, file *os.File) bool {
 			if op == TunReady {
 				ready.Store(true)
 			}
@@ -302,7 +302,10 @@ func ServePrivileged(ctx context.Context, channel *ControlChannel) bool {
 	}
 }
 
-func (o *policyOwner) run(ctx context.Context, cancel context.CancelFunc, ops <-chan ControlOp, reply func(ControlOp, netip.Addr, *os.File) bool) {
+// run serves a tunnel until the app stops it or is gone. With the kill switch
+// neither a lost server nor a lost network ends it: the guard keeps blocking,
+// and the policy is repaired when the same uplink is back.
+func (o *policyOwner) run(ctx context.Context, cancel context.CancelFunc, killSwitch bool, ops <-chan ControlOp, reply func(ControlOp, netip.Addr, *os.File) bool) {
 	peer, file, err := socketPair(unix.SOCK_SEQPACKET)
 	if err != nil {
 		return
@@ -335,15 +338,28 @@ func (o *policyOwner) run(ctx context.Context, cancel context.CancelFunc, ops <-
 			return
 		case <-health.C:
 			if o.verify(ctx) != nil {
-				return
+				if !killSwitch {
+					return
+				}
+				o.repair(ctx)
 			}
 		case op := <-ops:
 			if ctx.Err() != nil {
 				return
 			}
+			if killSwitch {
+				expiry.Reset(25 * time.Second) // the app is alive, whatever the network does
+			}
 			switch op {
 			case Check:
-				if o.verify(ctx) != nil || !reply(Healthy, netip.Addr{}, nil) {
+				result := Healthy
+				if o.verify(ctx) != nil {
+					if !killSwitch {
+						return
+					}
+					result = Unhealthy
+				}
+				if !reply(result, netip.Addr{}, nil) {
 					return
 				}
 				expiry.Reset(25 * time.Second)
@@ -355,6 +371,10 @@ func (o *policyOwner) run(ctx context.Context, cancel context.CancelFunc, ops <-
 				}
 				tcp, err := o.plan.dial(ctx)
 				if err != nil {
+					<-slots
+					if killSwitch && reply(DialFailed, netip.Addr{}, nil) {
+						continue
+					}
 					return
 				}
 				stream, file, err := socketPair(unix.SOCK_STREAM)

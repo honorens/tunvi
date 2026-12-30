@@ -30,6 +30,7 @@ static NSString *const TunnelIPv4 = @"198.18.0.1";
 static NSString *const TunnelDNS = @"1.1.1.1";
 static const NSInteger MTU = 1500;
 static const NSTimeInterval StartupLimit = 35;
+static const int64_t RetryNanos = 5 * NSEC_PER_SEC;
 
 static BOOL ClaimPort(NEPacketTunnelFlow *flow, uint32_t index, uint32_t virtual) {
     NSLock *lock = PortLock();
@@ -232,6 +233,8 @@ typedef void (^StopReply)(void);
 @property(nonatomic) BOOL reading;
 @property(nonatomic) BOOL stopping;
 @property(nonatomic) BOOL healthy;
+@property(nonatomic) BOOL killSwitch;
+@property(nonatomic) BOOL autostart; // the credential stays for the next start by iOS
 @end
 
 @implementation TunviProviderRun
@@ -287,7 +290,7 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
     dispatch_source_cancel(run.timer);
     nw_path_monitor_cancel(run.monitor);
 #if TARGET_OS_IOS
-    TunviDeleteCredential(run.attempt);
+    if (!run.autostart) TunviDeleteCredential(run.attempt);
 #endif
     if (run.portClaimed) {
         SetPhysicalIndex(self.packetFlow, 0);
@@ -310,6 +313,26 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
                 stopReply();
             }
         });
+    });
+}
+
+// Ends the tunnel, or keeps it with the kill switch once it has worked: with
+// includeAllNetworks nothing leaves the device while the engine starts again.
+- (void)failed:(TunviProviderRun *)run code:(TunviVPNCode)code {
+    if (!run.killSwitch || run.startReply != nil) {
+        [self teardown:run code:code];
+        return;
+    }
+    run.generation++;
+    run.engineReady = NO;
+    run.engineRequested = NO;
+    run.healthy = NO;
+    run.deadline = Now() + StartupLimit;
+    self.reasserting = YES;
+    NSUInteger generation = run.generation;
+    dispatch_async(self.engineQueue, ^{ TunviPacketStop(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, RetryNanos), self.queue, ^{
+        if (!run.stopping && run.generation == generation) [self startEngine:run];
     });
 }
 
@@ -390,7 +413,7 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
                 return;
             }
             if (result != 1) {
-                [self teardown:run code:TunviVPNConnectFailed];
+                [self failed:run code:TunviVPNConnectFailed];
                 return;
             }
             run.engineReady = YES;
@@ -518,12 +541,12 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
         return;
     }
     if (run.deadline != 0 && Now() >= run.deadline) {
-        [self teardown:run code:run.engineReady ? TunviVPNProbeFailed : TunviVPNTimeout];
+        [self failed:run code:run.engineReady ? TunviVPNProbeFailed : TunviVPNTimeout];
         return;
     }
     int32_t health = run.engineReady ? TunviPacketHealth() : 0;
     if (health < 0) {
-        [self teardown:run code:TunviVPNConnectFailed];
+        [self failed:run code:TunviVPNConnectFailed];
         return;
     }
     run.healthy = health == 1;
@@ -533,7 +556,8 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
 #if TARGET_OS_OSX
             BOOL consumed = TunviCredentialIPCCommit(run.attempt);
 #else
-            BOOL consumed = TunviConsumeCredential(run.attempt);
+            BOOL consumed = run.autostart ? TunviReadCredential(run.attempt).length > 0
+                                          : TunviConsumeCredential(run.attempt);
 #endif
             if (!consumed) {
                 [self teardown:run code:TunviVPNConnectFailed];
@@ -581,6 +605,15 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
         NSDictionary *provider = ((NETunnelProviderProtocol *)configuration).providerConfiguration;
         id attempt = options[TunviAttemptKey];
         id expiration = options[TunviDeadlineKey];
+        BOOL autostart = NO;
+#if TARGET_OS_IOS
+        autostart = [provider[TunviAutostartKey] isEqual:@YES];
+        if (attempt == nil && autostart) {
+            // iOS starts the tunnel on demand, without the app and its options.
+            attempt = provider[TunviAttemptKey];
+            expiration = @(Now() + StartupLimit);
+        }
+#endif
         if (![TunviOwner isEqual:provider[TunviOwnerKey]] || !TunviValidAttempt(attempt) ||
             ![attempt isEqual:provider[TunviAttemptKey]] || ![expiration isKindOfClass:NSNumber.class]) {
             completionHandler(TunnelError(TunviVPNPermissionDenied));
@@ -610,6 +643,8 @@ static void DNSSD_API Resolved(DNSServiceRef resolver, DNSServiceFlags flags, ui
         run.link = link;
         run.host = host;
         run.startReply = completionHandler;
+        run.killSwitch = [provider[TunviKillSwitchKey] isEqual:@YES];
+        run.autostart = autostart;
         run.stopReplies = [NSMutableArray new];
         run.deadline = Now() + MIN(remaining, StartupLimit);
         self.run = run;

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/honorens/tunvi/internal/vpn"
@@ -226,7 +227,7 @@ func (d *desktopDriver) connect(run *desktopRun, request vpn.Request) (result vp
 		return vpn.CodePermissionDenied
 	}
 	submitted = true
-	packet, file, err := pipe.exchange(startup, ControlPacket{Op: Start, Endpoint: endpoint})
+	packet, file, err := pipe.exchange(startup, ControlPacket{Op: Start, Endpoint: endpoint, KillSwitch: request.KillSwitch})
 	if err != nil {
 		return vpn.CodePermissionDenied
 	}
@@ -264,9 +265,11 @@ func (d *desktopDriver) connect(run *desktopRun, request vpn.Request) (result vp
 	}
 	server := netip.AddrPortFrom(packet.Endpoint, 53)
 	verify := func(ctx context.Context) bool {
-		if observed.probe.Check(ctx, server, dialProbe) != nil {
+		answered := observed.probe.Check(ctx, server, dialProbe) == nil
+		if !answered && !request.KillSwitch {
 			return false
 		}
+		// The helper also learns from this that the app still wants the guard.
 		check, cancel := context.WithTimeout(ctx, 6*time.Second)
 		defer cancel()
 		response, fd, err := pipe.exchange(check, ControlPacket{Op: Check})
@@ -276,7 +279,7 @@ func (d *desktopDriver) connect(run *desktopRun, request vpn.Request) (result vp
 		if response.Op == FailedClean || response.Op == Stopped {
 			ack = true
 		}
-		return err == nil && response.Op == Healthy
+		return answered && err == nil && response.Op == Healthy
 	}
 	if !verify(startup) {
 		return vpn.CodeProbeFailed
@@ -294,8 +297,20 @@ func (d *desktopDriver) connect(run *desktopRun, request vpn.Request) (result vp
 		case <-ticker.C:
 			if !verify(run.ctx) {
 				d.update(run, vpn.SystemSnapshot{State: vpn.Reconnecting})
-				if !verify(run.ctx) {
-					return vpn.CodeProbeFailed
+				for !verify(run.ctx) {
+					// Without the kill switch the second failure is the last. With it
+					// the helper blocks everything until the server answers again. A
+					// helper that is gone has cleaned up, and there is nothing to keep.
+					if !request.KillSwitch || ack || pipe.closed.Load() || run.ctx.Err() != nil {
+						return vpn.CodeProbeFailed
+					}
+					select {
+					case <-run.ctx.Done():
+						return vpn.CodeOK
+					case <-plane.Done():
+						return vpn.CodeConnectFailed
+					case <-time.After(3 * time.Second):
+					}
 				}
 			}
 			d.update(run, vpn.SystemSnapshot{State: vpn.Connected, ProbeVerified: true})
@@ -326,6 +341,7 @@ func launchHelper() (*ControlChannel, <-chan struct{}, func(), error) {
 type helperPipe struct {
 	channel *ControlChannel
 	lock    chan struct{}
+	closed  atomic.Bool // the channel works no more, so the helper ends
 }
 
 func (p *helperPipe) exchange(ctx context.Context, request ControlPacket) (ControlPacket, *os.File, error) {
@@ -345,9 +361,14 @@ func (p *helperPipe) exchange(ctx context.Context, request ControlPacket) (Contr
 		return ControlPacket{}, nil, err
 	}
 	if err := p.channel.Send(request, nil); err != nil {
+		p.closed.Store(true)
 		return ControlPacket{}, nil, err
 	}
-	return p.channel.Receive()
+	packet, file, err := p.channel.Receive()
+	if err != nil {
+		p.closed.Store(true)
+	}
+	return packet, file, err
 }
 
 func (p *helperPipe) dial(ctx context.Context) (net.Conn, error) {
@@ -356,6 +377,9 @@ func (p *helperPipe) dial(ctx context.Context) (net.Conn, error) {
 	packet, file, err := p.exchange(ctx, ControlPacket{Op: Dial})
 	if err != nil {
 		return nil, err
+	}
+	if packet.Op == DialFailed {
+		return nil, vpn.CodeConnectFailed
 	}
 	if packet.Op != StreamReady {
 		if file != nil {

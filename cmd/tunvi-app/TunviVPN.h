@@ -9,6 +9,7 @@ enum { TunviVPNMaxProfileBytes = 4096 };
 // means a command result or a query RPC error, not a SystemSnapshot.
 typedef enum {
     TunviVPNQuery, TunviVPNConnect, TunviVPNDisconnect, TunviVPNCancel,
+    TunviVPNAutostart, // iOS only; the value of enabled
 } TunviVPNOp;
 
 typedef enum {
@@ -32,5 +33,6 @@ int32_t TunviVPNAvailable(void);
 // Copies link before returning. Completion is asynchronous and exactly once;
 // the caller may independently stop waiting for a response. Connect reports
 // submission, not the result of the system permission prompt or connection.
-void TunviVPNRequest(uint64_t id, int32_t op, const char *link, int32_t policy,
+// enabled is the kill switch of Connect, and the setting of Autostart.
+void TunviVPNRequest(uint64_t id, int32_t op, const char *link, int32_t policy, int32_t enabled,
                      TunviVPNCompletion completion);

@@ -31,5 +31,5 @@ for goarch in arm64 amd64; do
 done
 
 xcrun lipo -create "$tmp/arm64" "$tmp/x86_64" -output "$tmp/universal"
-xcrun lipo -verify_arch arm64 x86_64 "$tmp/universal"
+xcrun lipo "$tmp/universal" -verify_arch arm64 x86_64
 mv "$tmp/universal" "$1"

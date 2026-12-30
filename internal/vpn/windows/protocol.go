@@ -6,13 +6,15 @@ import (
 )
 
 const (
-	wireMagic       = "TNV\x02"
+	wireMagic       = "TNV\x03"
 	wireHeader      = len(wireMagic) + 1
 	wireReply       = wireHeader + 2 + len(attemptID{})
-	wireMax         = wireHeader + len(attemptID{}) + 1 + profile.MaxLinkBytes
+	wireMax         = wireHeader + len(attemptID{}) + 2 + profile.MaxLinkBytes
 	opQuery    byte = 1
 	opStart    byte = 2
 	opStop     byte = 3 // Cancel and disconnect both use exact attempt fencing.
+
+	flagKillSwitch byte = 1
 )
 
 func handleRequest(owner *tunnelOwner, data []byte) []byte {
@@ -31,15 +33,17 @@ func handleRequest(owner *tunnelOwner, data []byte) []byte {
 		}
 		id, state, code = owner.status()
 	case opStart:
-		if len(body) <= len(id)+1 {
+		if len(body) <= len(id)+2 || body[len(id)+1]&^flagKillSwitch != 0 {
 			return nil
 		}
 		copy(id[:], body)
-		p, err := profile.Parse(string(body[len(id)+1:]))
+		p, err := profile.Parse(string(body[len(id)+2:]))
 		if err != nil {
 			code = vpn.CodeInvalidProfile
 		} else {
-			code = owner.start(id, vpn.Request{Profile: p, Policy: vpn.Policy(body[len(id)])})
+			code = owner.start(id, vpn.Request{
+				Profile: p, Policy: vpn.Policy(body[len(id)]), KillSwitch: body[len(id)+1]&flagKillSwitch != 0,
+			})
 		}
 		id = attemptID{}
 	case opStop:

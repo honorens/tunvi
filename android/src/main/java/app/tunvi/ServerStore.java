@@ -7,7 +7,11 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.AtomicFile;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -34,6 +38,29 @@ final class ServerStore {
 
     /** Null if the list cannot be read, empty if there is none. */
     static synchronized byte[] load(Context context) {
+        try (Lock ignored = new Lock(context)) {
+            return read(context);
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    /** The link of the selected server, or null. */
+    static String selected(Context context) {
+        byte[] list = load(context);
+        if (list == null || list.length == 0) return null;
+        try {
+            // The format is savedServers in internal/gui/servers.go.
+            JSONObject saved = new JSONObject(new String(list, StandardCharsets.UTF_8));
+            return saved.getJSONArray("links").getString(saved.getInt("selected"));
+        } catch (JSONException ignored) {
+            return null;
+        } finally {
+            Arrays.fill(list, (byte) 0);
+        }
+    }
+
+    private static byte[] read(Context context) {
         AtomicFile file = file(context);
         try (FileInputStream input = file.openRead()) {
             byte[] record = readLimited(input, NONCE + LIMIT + TAG);
@@ -51,10 +78,15 @@ final class ServerStore {
     }
 
     /** Replaces the list. An empty one is erased together with its key. */
-    static synchronized int save(Context context, String servers) {
-        if (servers == null) return UNAVAILABLE;
-        if (servers.isEmpty()) return erase(context);
-        byte[] clear = servers.getBytes(StandardCharsets.UTF_8);
+    static synchronized int save(Context context, byte[] servers) {
+        try (Lock ignored = new Lock(context)) {
+            return servers.length == 0 ? erase(context) : write(context, servers);
+        } catch (IOException ignored) {
+            return UNAVAILABLE;
+        }
+    }
+
+    private static int write(Context context, byte[] clear) {
         AtomicFile file = file(context);
         FileOutputStream output = null;
         try {
@@ -103,6 +135,23 @@ final class ServerStore {
         } finally {
             Arrays.fill(buffer, (byte) 0);
         }
+    }
+
+    /** The VPN process reads the list as well, and AtomicFile does not expect other processes. */
+    private static final class Lock implements Closeable {
+        private final FileOutputStream file;
+
+        Lock(Context context) throws IOException {
+            file = new FileOutputStream(new File(context.getNoBackupFilesDir(), "servers.lock"));
+            try {
+                file.getChannel().lock(); // held until the file is closed
+            } catch (IOException | RuntimeException error) {
+                file.close();
+                throw error;
+            }
+        }
+
+        @Override public void close() throws IOException { file.close(); }
     }
 
     private static AtomicFile file(Context context) {

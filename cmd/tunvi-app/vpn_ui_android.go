@@ -37,6 +37,8 @@ func configureVPN(opts *gui.Options) {
 	}
 	opts.Language, _, _ = d.text(context.Background(), "languageTag", "()[B")
 	opts.VPN = vpn.NewSession(d, vpn.Options{})
+	opts.SetProtection = d.setProtection
+	opts.SystemProtection = d.openSettings
 	opts.Vault = d
 	opts.ScanFile = d.scanFile
 	opts.Camera = d.camera
@@ -61,8 +63,12 @@ func (d *androidDriver) Query(ctx context.Context) (vpn.SystemSnapshot, error) {
 }
 
 func (d *androidDriver) Connect(ctx context.Context, request vpn.Request) error {
-	return d.command(ctx, "connect", "(Ljava/lang/String;Ljava/lang/String;I)I",
-		request.Profile.Link(), request.Profile.Host(), int(request.Policy))
+	killSwitch := 0
+	if request.KillSwitch {
+		killSwitch = 1
+	}
+	return d.command(ctx, "connect", "(Ljava/lang/String;Ljava/lang/String;II)I",
+		request.Profile.Link(), request.Profile.Host(), int(request.Policy), killSwitch)
 }
 
 func (d *androidDriver) Disconnect(ctx context.Context) error {
@@ -82,7 +88,24 @@ func (d *androidDriver) Load(ctx context.Context) (string, error) {
 }
 
 func (d *androidDriver) Save(ctx context.Context, text string) error {
-	return d.command(ctx, "saveServers", "(Ljava/lang/String;)I", text)
+	// Bytes: the JNI helper turns an empty string into null.
+	return d.command(ctx, "saveServers", "([B)I", []byte(text))
+}
+
+// setProtection passes the flags of VpnProtection.java.
+func (d *androidDriver) setProtection(ctx context.Context, p vpn.Protection) error {
+	flags := 0
+	if p.KillSwitch {
+		flags |= 1
+	}
+	if p.Autostart {
+		flags |= 2
+	}
+	return d.command(ctx, "protect", "(I)I", flags)
+}
+
+func (d *androidDriver) openSettings(ctx context.Context) error {
+	return d.command(ctx, "openVpnSettings", "()I")
 }
 
 func (d *androidDriver) text(ctx context.Context, name, signature string, args ...jni.Value) (string, bool, error) {

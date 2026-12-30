@@ -6,6 +6,8 @@ extern NSString *const TunviOwnerKey;
 extern NSString *const TunviOwner;
 extern NSString *const TunviAttemptKey;
 extern NSString *const TunviDeadlineKey;
+extern NSString *const TunviKillSwitchKey;
+extern NSString *const TunviAutostartKey;
 extern NSString *const TunviHealthMessage;
 extern NSString *const TunviTunnelErrorDomain;
 

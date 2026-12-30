@@ -115,6 +115,9 @@ func run() error {
 		}
 	}()
 
+	if opts.Started && !host.hide() {
+		return nil
+	}
 	// Each round is one window. In between the app lives in the tray.
 	for {
 		w := new(app.Window)

@@ -116,6 +116,7 @@ static void LoadOwned(LoadReply reply) {
 @property(nonatomic) BOOL revoked;
 @property(nonatomic) BOOL stopIssued;
 @property(nonatomic) TunviVPNCode failure;
+@property(nonatomic) BOOL killSwitch;
 @end
 
 @implementation TunviStart
@@ -132,8 +133,10 @@ static void LoadOwned(LoadReply reply) {
 @property(nonatomic, copy) NSString *verifiedAttempt;
 @property(nonatomic) TunviVPNCode failure;
 @property(nonatomic) NSUInteger epoch;
+@property(nonatomic) BOOL autostart; // of the next connection; iOS only
 - (void)query:(SnapshotReply)reply;
-- (void)connect:(NSData *)link policy:(int32_t)policy reply:(SnapshotReply)reply;
+- (void)connect:(NSData *)link policy:(int32_t)policy killSwitch:(BOOL)killSwitch reply:(SnapshotReply)reply;
+- (void)autostart:(BOOL)on reply:(SnapshotReply)reply;
 - (void)stop:(BOOL)cancelOnly reply:(SnapshotReply)reply;
 @end
 
@@ -193,6 +196,8 @@ static void LoadOwned(LoadReply reply) {
     protocol.providerConfiguration = @{
         TunviOwnerKey: TunviOwner,
         TunviAttemptKey: attempt.attempt,
+        TunviKillSwitchKey: @(attempt.killSwitch),
+        TunviAutostartKey: @(self.autostart),
     };
     protocol.includeAllNetworks = YES;
     protocol.excludeLocalNetworks = NO;
@@ -258,7 +263,7 @@ static void LoadOwned(LoadReply reply) {
     }];
 }
 
-- (void)connect:(NSData *)link policy:(int32_t)policy reply:(SnapshotReply)reply {
+- (void)connect:(NSData *)link policy:(int32_t)policy killSwitch:(BOOL)killSwitch reply:(SnapshotReply)reply {
     if (link.length == 0 || link.length > TunviVPNMaxProfileBytes || memchr(link.bytes, 0, link.length) != NULL) {
         reply(-1, TunviVPNInvalidProfile, NO);
         return;
@@ -278,6 +283,7 @@ static void LoadOwned(LoadReply reply) {
     TunviStart *attempt = [TunviStart new];
     attempt.attempt = NSUUID.UUID.UUIDString;
     attempt.link = link;
+    attempt.killSwitch = killSwitch;
     attempt.deadline = TunviMonotonicTime() + (NSTimeInterval)StartupNanos / NSEC_PER_SEC;
     self.start = attempt;
     self.cancelAttempt = attempt.attempt;
@@ -376,12 +382,13 @@ static void LoadOwned(LoadReply reply) {
                 return;
             }
 #if TARGET_OS_IOS
-            if (attempt != nil && ![self.clearedAttempt isEqualToString:attempt] &&
+            // On demand iOS starts the tunnel again, with the same credential.
+            if (attempt != nil && !manager.onDemandEnabled && ![self.clearedAttempt isEqualToString:attempt] &&
                 !TunviDeleteCredential(attempt)) {
                 reply(-1, TunviVPNCleanupFailed, NO);
                 return;
             }
-            self.clearedAttempt = attempt;
+            if (!manager.onDemandEnabled) self.clearedAttempt = attempt;
 #endif
             BOOL loss = [self.verifiedAttempt isEqualToString:attempt] &&
                 ![self.stoppingAttempt isEqualToString:attempt];
@@ -444,6 +451,7 @@ static void LoadOwned(LoadReply reply) {
                     reply(-1, TunviVPNStatusUnavailable, NO);
                 } else {
                     if (healthy) {
+                        if (![self.verifiedAttempt isEqualToString:attempt]) [self keepOnDemand:manager];
                         self.verifiedAttempt = attempt;
                         [self finishStart:start code:TunviVPNOK];
                     }
@@ -474,6 +482,39 @@ static void LoadOwned(LoadReply reply) {
     });
 }
 
+// Only a connection that has worked is handed over to iOS. Doing it earlier
+// would let iOS compete with the start of the app.
+- (void)keepOnDemand:(NETunnelProviderManager *)manager {
+    NETunnelProviderProtocol *protocol = (NETunnelProviderProtocol *)manager.protocolConfiguration;
+    if (manager.onDemandEnabled || ![protocol.providerConfiguration[TunviAutostartKey] isEqual:@YES]) return;
+    manager.onDemandRules = @[[NEOnDemandRuleConnect new]];
+    manager.onDemandEnabled = YES;
+    [manager saveToPreferencesWithCompletionHandler:^(NSError *error) {}];
+}
+
+- (void)autostart:(BOOL)on reply:(SnapshotReply)reply {
+    self.autostart = on;
+    if (on) {
+        reply(-1, TunviVPNOK, NO);
+        return;
+    }
+    LoadOwned(^(NETunnelProviderManager *manager, TunviVPNCode code) {
+        if (code != TunviVPNOK || !manager.onDemandEnabled) {
+            reply(-1, code, NO);
+            return;
+        }
+        [self endOnDemand:manager then:^(BOOL ok) { reply(-1, ok ? TunviVPNOK : TunviVPNPermissionDenied, NO); }];
+    });
+}
+
+- (void)endOnDemand:(NETunnelProviderManager *)manager then:(void (^)(BOOL ok))then {
+    manager.onDemandEnabled = NO;
+    manager.onDemandRules = nil;
+    [manager saveToPreferencesWithCompletionHandler:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{ then(error == nil); });
+    }];
+}
+
 - (void)stop:(BOOL)cancelOnly reply:(SnapshotReply)reply {
     self.epoch++;
     NSUInteger epoch = self.epoch;
@@ -498,6 +539,14 @@ static void LoadOwned(LoadReply reply) {
             return;
         }
         NSString *attempt = Attempt(manager);
+        if (manager.onDemandEnabled) {
+            // Otherwise iOS connects again right after the stop.
+            [self endOnDemand:manager then:^(BOOL ok) {
+                if (ok && epoch == self.epoch) [self stop:cancelOnly reply:reply];
+                else reply(-1, ok ? TunviVPNBusy : TunviVPNDisconnectFailed, NO);
+            }];
+            return;
+        }
         if (manager != nil && (!cancelOnly || [target isEqualToString:attempt])) {
 #if TARGET_OS_IOS
             BOOL deleted = [self.clearedAttempt isEqualToString:attempt] || TunviDeleteCredential(attempt);
@@ -520,7 +569,7 @@ static void LoadOwned(LoadReply reply) {
 }
 @end
 
-void TunviVPNRequest(uint64_t requestID, int32_t op, const char *link, int32_t policy,
+void TunviVPNRequest(uint64_t requestID, int32_t op, const char *link, int32_t policy, int32_t enabled,
                      TunviVPNCompletion completion) {
     if (completion == NULL) {
         return;
@@ -541,9 +590,12 @@ void TunviVPNRequest(uint64_t requestID, int32_t op, const char *link, int32_t p
             };
             switch (op) {
                 case TunviVPNQuery: [manager query:reply]; break;
-                case TunviVPNConnect: [manager connect:credential policy:policy reply:reply]; break;
+                case TunviVPNConnect: [manager connect:credential policy:policy killSwitch:enabled != 0 reply:reply]; break;
                 case TunviVPNDisconnect: [manager stop:NO reply:reply]; break;
                 case TunviVPNCancel: [manager stop:YES reply:reply]; break;
+#if TARGET_OS_IOS
+                case TunviVPNAutostart: [manager autostart:enabled != 0 reply:reply]; break;
+#endif
                 default: reply(-1, TunviVPNUnsupported, NO); break;
             }
         });

@@ -3,6 +3,7 @@ package gui
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -30,11 +31,14 @@ type codeEntry struct {
 	searching bool
 }
 
-const typingPause = 700 * time.Millisecond
+const (
+	typingPause          = 700 * time.Millisecond
+	shortCodePlaceholder = "000 000" // the first digits may be of either kind
+)
 
 func (a *App) openCode() {
 	a.show(screenCode)
-	f := newField("Digits", "000 000", "Enter the digits from the other device.", key.HintTelephone)
+	f := newField("Digits", shortCodePlaceholder, "Enter the digits from the other device.", key.HintTelephone)
 	f.large = true
 	a.code = codeEntry{field: f}
 	if a.opts.DigitKeyboard != nil {
@@ -131,6 +135,7 @@ func (a *App) addStep(digits string) {
 		return
 	}
 	c.field.SetText("")
+	c.field.placeholder = groupDigits(strings.Repeat("0", invite.StepDigits))
 	c.digits = ""
 	if !c.reader.Complete() {
 		return
@@ -138,6 +143,7 @@ func (a *App) addStep(digits string) {
 	p, err := c.reader.Profile()
 	if err != nil {
 		c.reader = invite.DigitReader{}
+		c.field.placeholder = shortCodePlaceholder
 		c.field.problem = "These digits did not work. Start again from the first ones."
 		return
 	}
@@ -189,7 +195,8 @@ func (a *App) codeScreen() []layout.Widget {
 	case c.failed:
 		rows = append(rows, a.controls(control{click: &c.again, name: "Try again", glyph: retryGlyph, text: true, primary: true}))
 	case done > 0:
-		rows = append(rows, a.progressRow(done, count))
+		// The step that is being typed, as the other device shows it.
+		rows = append(rows, a.progressRow(done+1, count))
 	}
 	return rows
 }

@@ -30,9 +30,9 @@ func (a *App) rows(gtx layout.Context, page screen) []layout.Widget {
 		}
 	case screenServerSettings:
 		return []layout.Widget{
-			a.option(&a.reality, "Reality mode", "Hides the VPN better from strict networks."),
-			a.option(&a.allowRU, "Allow Russian sites", "By default the server blocks these destinations."),
-			a.option(&a.replace, "Replace the existing setup", "Creates a new link. Links you already shared stop working."),
+			a.option(&a.reality, "Reality mode", "Hides the VPN better from strict networks.", false),
+			a.option(&a.allowRU, "Allow Russian sites", "By default the server blocks these destinations.", false),
+			a.option(&a.replace, "Replace the existing setup", "Creates a new link. Links you already shared stop working.", a.replace.Value),
 		}
 	case screenConfirm:
 		return a.confirmScreen()
@@ -58,14 +58,18 @@ func (a *App) fieldRow(f *field) layout.Widget {
 
 // Settings that affect remote access or invalidate credentials must not be
 // guessed from an icon. Keep the switch name and expose the destructive effect.
-func (a *App) option(state *widget.Bool, name, detail string) layout.Widget {
+func (a *App) option(state *widget.Bool, name, detail string, explain bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		p := colors(a.theme)
 		return state.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			semantic.Switch.Add(gtx.Ops)
 			semantic.LabelOp(a.tr(name)).Add(gtx.Ops)
-			semantic.DescriptionOp(a.tr(detail)).Add(gtx.Ops)
-			pointer.CursorPointer.Add(gtx.Ops)
+			if detail != "" {
+				semantic.DescriptionOp(a.tr(detail)).Add(gtx.Ops)
+			}
+			if gtx.Enabled() {
+				pointer.CursorPointer.Add(gtx.Ops)
+			}
 			fill := p.surface
 			if gtx.Focused(state) {
 				fill = mix(fill, p.accent, .12)
@@ -73,7 +77,7 @@ func (a *App) option(state *widget.Bool, name, detail string) layout.Widget {
 			return a.box(gtx, fill, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(12)}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						if state == &a.replace && state.Value {
+						if explain {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 								layout.Rigid(strong(a.theme, a.tr(name)).Layout),
 								layout.Rigid(hint(a.theme, a.tr(detail)).Layout))

@@ -18,7 +18,7 @@ public final class VpnControl extends ContentProvider {
     private static TunviVpnService service; // :vpn main thread only
 
     static final String QUERY = "query", RESERVE = "reserve", HANDOFF = "handoff",
-            ABANDON = "abandon", STOP = "stop", FAIL = "fail";
+            ABANDON = "abandon", STOP = "stop", FAIL = "fail", PROTECT = "protect";
     private static final String VALUE = "value";
 
     static int request(Context context, String method, String token) {
@@ -48,7 +48,11 @@ public final class VpnControl extends ContentProvider {
         });
     }
 
-    @Override public boolean onCreate() { return true; }
+    /** The process is new. If the system killed the previous one, not every device restarts the service. */
+    @Override public boolean onCreate() {
+        if (VpnProtection.wanted(getContext())) MAIN.post(() -> VpnProtection.resume(getContext()));
+        return true;
+    }
 
     @Override public Bundle call(String method, String token, Bundle extras) {
         int result;
@@ -83,6 +87,10 @@ public final class VpnControl extends ContentProvider {
             case STOP:
                 stop(token);
                 result = OK;
+                break;
+            case PROTECT:
+                // The argument is a set of flags here.
+                result = VpnProtection.save(getContext(), Integer.parseInt(token)) ? OK : UNAVAILABLE;
                 break;
             default:
                 result = UNSUPPORTED;

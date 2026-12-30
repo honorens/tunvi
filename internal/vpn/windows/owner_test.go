@@ -104,7 +104,7 @@ func TestProtocolRejectsInvalidAndGatedRequests(t *testing.T) {
 		b := append([]byte(wireMagic), opStart)
 		id := attemptID{42}
 		b = append(b, id[:]...)
-		b = append(b, byte(policy))
+		b = append(b, byte(policy), flagKillSwitch)
 		return append(b, link...)
 	}
 	for _, tt := range []struct {
@@ -115,6 +115,7 @@ func TestProtocolRejectsInvalidAndGatedRequests(t *testing.T) {
 		{"configured but gated", start(vpn.Strict, testLink), vpn.CodeUnsupported},
 		{"bad profile", start(vpn.Strict, "not a link"), vpn.CodeInvalidProfile},
 		{"too much data", start(vpn.Strict, strings.Repeat("x", profile.MaxLinkBytes+1)), vpn.CodeOK},
+		{"unknown flag", append(append([]byte(wireMagic), opStart), append(make([]byte, 17), "\x02"+testLink...)...), vpn.CodeOK},
 		{"truncated stop", append([]byte(wireMagic), opStop, 42), vpn.CodeOK},
 		{"unrecognized op", append([]byte(wireMagic), 0xfe), vpn.CodeOK},
 	} {

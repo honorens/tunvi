@@ -36,8 +36,9 @@ type Request struct {
 	OpenSSHAliases bool   // CLI only: let system OpenSSH handle single-label names other than localhost
 	Domain         string // default: DNS hostname or <ip>.sslip.io; aliases leave the choice to the server
 	Mode           Mode
-	NewLink        bool // replace the keys of an existing installation
-	AllowRU        bool // do not block Russian destinations on the server
+	Name           string // of the server in the apps; default: its country
+	NewLink        bool   // replace the keys of an existing installation
+	AllowRU        bool   // do not block Russian destinations on the server
 
 	host           string
 	port           int
@@ -46,7 +47,7 @@ type Request struct {
 
 // FieldError points at the input that has to be corrected.
 type FieldError struct {
-	Field   string // "server", "user", "domain" or "mode"
+	Field   string // "server", "user", "domain", "name" or "mode"
 	Message string
 }
 
@@ -55,6 +56,7 @@ func (e *FieldError) Error() string { return e.Message }
 var (
 	domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])$`)
 	userPattern   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._@\\-]*$`)
+	namePattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$`)
 	aliasPattern  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 )
 
@@ -103,6 +105,10 @@ func (r Request) Normalize() (Request, error) {
 	r.Domain = cleanDomain(strings.TrimRight(r.Domain, "/"))
 	if r.Domain != "" && (len(r.Domain) > 253 || !domainPattern.MatchString(r.Domain)) {
 		return r, &FieldError{"domain", "This does not look like a domain. Example: vpn.example.com"}
+	}
+	r.Name = strings.TrimSpace(r.Name)
+	if r.Name != "" && !namePattern.MatchString(r.Name) {
+		return r, &FieldError{"name", "Use letters, digits, spaces, dots, dashes and underscores. Example: NL-2"}
 	}
 	switch r.Mode {
 	case ModeDefault, ModeTLS, ModeReality, ModeProxy:

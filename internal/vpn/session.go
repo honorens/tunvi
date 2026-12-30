@@ -24,6 +24,17 @@ const (
 type Request struct {
 	Profile profile.Profile
 	Policy  Policy
+	// KillSwitch keeps an established tunnel in place when its server or the
+	// network is lost: the driver reports Reconnecting, lets nothing past the
+	// tunnel, and tries again until Disconnect. Without it such a loss ends in
+	// Failed after a while, and the system routes normally.
+	KillSwitch bool
+}
+
+// Protection is what a platform has to remember while the app is not running.
+type Protection struct {
+	KillSwitch bool // for tunnels that the system starts without the app
+	Autostart  bool // connect to the selected server when the device starts
 }
 
 type State uint8

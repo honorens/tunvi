@@ -97,6 +97,10 @@ pass 'xray, caddy and guard are running'
 
 [[ $(tv install root@127.0.0.1:2222) == "$LINK" ]] || fail "update: $(error)"
 pass 'running it again keeps the link'
+NAMED=$(tv install -name NL-2 root@127.0.0.1:2222) || fail "name: $(error)"
+[[ "$NAMED" == "${LINK%%#*}#NL-2" && $(tv install root@127.0.0.1:2222) == "$NAMED" ]] || fail "wrong name: ${NAMED#*#}"
+LINK=$NAMED
+pass 'a server can be renamed without new keys'
 
 if tv install -domain other.test root@127.0.0.1:2222; then fail 'another domain replaced a working setup'; fi
 grep -q 'already set up for vpn.test' "$T/stderr" || fail "other domain: $(error)"

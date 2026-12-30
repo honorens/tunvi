@@ -78,7 +78,7 @@ public final class VpnConsentSmokeTest {
 
         boolean submitted = false;
         try {
-            assertEquals("Denial branch could not submit a profile", OK, AndroidHost.connect(fixture.link, fixture.host, 0));
+            assertEquals("Denial branch could not submit a profile", OK, AndroidHost.connect(fixture.link, fixture.host, 0, 0));
             submitted = true;
             assertTrue("VPN owner never awaited Android consent", await(5_000, () -> AndroidHost.query() == (PERMISSION << 8)));
             assertTrue("Cannot find the real Android VPN consent Cancel button",
@@ -92,7 +92,7 @@ public final class VpnConsentSmokeTest {
             assertTrue("Gio preview Activity did not resume after denial", await(6_000, () -> resumed(instrumentation, activity)));
             assertEquals("Android changed the consent activity", dialogPackage, consentPackage(target));
             assertFalse("Another VPN appeared; refusing to approve", hasVisibleVpn(connectivity));
-            assertEquals("Allow branch could not submit a profile", OK, AndroidHost.connect(fixture.link, fixture.host, 0));
+            assertEquals("Allow branch could not submit a profile", OK, AndroidHost.connect(fixture.link, fixture.host, 0, 0));
             submitted = true;
             assertTrue("Allow branch did not await Android consent", await(5_000, () -> AndroidHost.query() == (PERMISSION << 8)));
             assertTrue("Cannot find the real Android VPN consent OK button",

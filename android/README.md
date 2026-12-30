@@ -24,8 +24,9 @@ activity results, and permission results. Cold and warm `tunvi://open/#…`
 activations pass the original URI over JNI for Go validation and never start
 the VPN. The static JNI-facing methods in `app.tunvi.AndroidHost` use the
 registered Activity for user-triggered VPN consent and document pickers.
-The server list is encrypted with an AndroidKeyStore key; it is not loaded by the service and never
-cause automatic connection. The system file picker accepts bounded UTF-8 text,
+The server list is encrypted with an AndroidKeyStore key. The service reads it only to start the
+selected server without the app: for the always-on VPN of Android, after a restart of the device if
+`VpnProtection` has enabled `BootReceiver`, and after Android has killed its process. The system file picker accepts bounded UTF-8 text,
 PNG/JPEG/WebP QR images, and WAV audio. Android samples images before decoding
 their QR codes; Go validates the resulting link or WAV data. The live
 viewfinder uses Camera2 after checking `CAMERA` permission;
@@ -46,7 +47,7 @@ the user chooses. Invite audio and links contain the connection credentials.
 `app.tunvi.TunviVpnService` owns the tunnel in `:vpn`. Its private provider
 coordinates consent, handoff, cancellation and status independently of the UI
 process without persisting credentials. The native library is loaded without
-starting Gio's Go main function. Always-on and service auto-restart are disabled.
+starting Gio's Go main function.
 
 The service installs unexcluded IPv4 and IPv6 default routes before the native
 engine runs. IPv6 packets are discarded by native code. DNS bootstrap uses only
@@ -55,5 +56,10 @@ protected from the TUN and bound to that same network. The readiness/health
 probe uses `bindProbeSocket` instead, binding to the current VPN with both
 Tunvi TUN addresses, routes, and DNS present. The native probe must correlate
 its DNS traffic with the tunnel FD, not merely receive a reply. The service
-keeps its strict TUN while recovering; terminal failure or an explicit stop
-removes the TUN. This is not an Android lockdown or always-on kill switch.
+keeps its strict TUN while recovering. With the kill switch it does so until an explicit stop,
+once the tunnel has been verified, and from the beginning for a start without the app; retries
+slow down to one in 30 seconds, and another network starts one at once. Without the kill switch a
+failure removes the TUN after 32 seconds. If the process dies, the TUN is gone until the next one
+establishes it; only the lockdown mode of Android closes this gap. MIUI and similar systems reject
+service restarts and boot broadcasts without their *Autostart* permission, so the control provider
+also resumes a wanted tunnel when the app asks for its status.

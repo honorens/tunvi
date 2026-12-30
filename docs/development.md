@@ -19,7 +19,7 @@ The GUI is plain Go drawn on the GPU by [Gio](https://gioui.org): no web view, n
 | `make test` | Go race tests, every screen rendered, and Python 3.9+ site ownership and rollback tests |
 | `make e2e` | Docker tests: all server modes, standalone and shared installations over SSH |
 | `make app` | run the graphical app |
-| `make assets` | rebuild the bundled fonts, flags and icons after changing `internal/gui/locales` or `docs/images/icon.svg` |
+| `make assets` | rebuild the bundled fonts, flags and icons after changing `internal/gui/locales`, the list of countries or `docs/images/icon.svg` |
 | `make screenshots` | render the images in `docs/images/screens` |
 | `make package-<target>` | release files in `dist/`: `cli`, `npm` (after `cli`), `macos`, `windows`, `linux`, `android` |
 | `make ios` | generate `ios/Tunvi.xcodeproj` with the embedded Packet Tunnel |
@@ -54,6 +54,9 @@ frame needs its own stencil pass, which costs milliseconds on a budget phone. Ch
 
 A translation is one JSON file in `internal/gui/locales`, keyed by the English string. Tests check
 that every language has the same strings and that the bundled fonts contain their characters.
+`internal/country` recognizes a country in the name of a server. Its translated names come from the Unicode
+CLDR. The flags are SVG upstream; `make assets` turns them into images, because Gio draws no SVG and
+a path costs more per frame than a texture.
 
 Android needs `ANDROID_HOME` with an NDK, platform 36 and build-tools 36.0.0, and Java 17+.
 `TUNVI_VPN_PREVIEW=1 make package-android` builds the isolated Android host for device tests.
@@ -110,4 +113,4 @@ See [VPN preview signing notes](vpn-preview.md#ios--ipados) for the Full build.
 
 Android updates install over the old version only if every release is signed with the same key. Store it
 in the repository secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`; without them the
-APK is signed with a temporary key.
+APK is signed with a temporary key. Keep a copy of the key: a new one forces every user to reinstall.

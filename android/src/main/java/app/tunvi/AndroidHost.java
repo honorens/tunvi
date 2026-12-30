@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 
 import java.io.File;
 import java.io.IOException;
@@ -170,7 +171,7 @@ public final class AndroidHost {
     }
 
     // The Go caller validates the complete profile before passing its original link and host.
-    public static int connect(String link, String host, int policy) {
+    public static int connect(String link, String host, int policy, int killSwitch) {
         if (policy != 0) return UNSUPPORTED;
         if (!validInput(link, host)) return INVALID_PROFILE;
         return onMain(() -> {
@@ -182,7 +183,7 @@ public final class AndroidHost {
             if (reserved != OK) return reserved;
             try {
                 Intent prompt = VpnService.prepare(owner);
-                PendingConsent pending = new PendingConsent(token, link, host, nextConsentCode());
+                PendingConsent pending = new PendingConsent(token, link, host, killSwitch != 0, nextConsentCode());
                 if (prompt == null) return submit(pending);
                 consent = pending;
                 owner.startActivityForResult(prompt, pending.requestCode);
@@ -291,7 +292,8 @@ public final class AndroidHost {
         Intent intent = new Intent(context, TunviVpnService.class).setAction(TunviVpnService.START)
                 .putExtra(TunviVpnService.TOKEN, pending.token)
                 .putExtra(TunviVpnService.LINK, pending.link)
-                .putExtra(TunviVpnService.HOST, pending.host);
+                .putExtra(TunviVpnService.HOST, pending.host)
+                .putExtra(TunviVpnService.KILL_SWITCH, pending.killSwitch);
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
             else context.startService(intent);
@@ -341,7 +343,23 @@ public final class AndroidHost {
         return networks.toString().getBytes(StandardCharsets.US_ASCII);
     }
 
-    public static int saveServers(String servers) {
+    /** Flags of VpnProtection. The owner applies them to tunnels that start without the app. */
+    public static int protect(int flags) {
+        Context ctx = context;
+        return ctx == null ? UNAVAILABLE : VpnControl.request(ctx, VpnControl.PROTECT, Integer.toString(flags));
+    }
+
+    /** Android can keep the VPN on and block everything else, even before the app starts. */
+    public static int openVpnSettings() {
+        return onMain(() -> {
+            Activity owner = activity.get();
+            if (owner == null || !visible) return UNAVAILABLE;
+            owner.startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));
+            return OK;
+        });
+    }
+
+    public static int saveServers(byte[] servers) {
         Context ctx = context;
         return ctx == null ? UNAVAILABLE : ServerStore.save(ctx, servers);
     }
@@ -470,13 +488,15 @@ public final class AndroidHost {
 
     private static final class PendingConsent {
         final String token, link, host;
+        final boolean killSwitch;
         final int requestCode;
         boolean approved;
 
-        PendingConsent(String token, String link, String host, int requestCode) {
+        PendingConsent(String token, String link, String host, boolean killSwitch, int requestCode) {
             this.token = token;
             this.link = link;
             this.host = host;
+            this.killSwitch = killSwitch;
             this.requestCode = requestCode;
         }
     }

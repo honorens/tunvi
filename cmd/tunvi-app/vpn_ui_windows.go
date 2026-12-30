@@ -14,6 +14,7 @@ func configureVPN(opts *gui.Options) {
 	if vpnwindows.Available() {
 		// The first start includes the question for an administrator.
 		opts.VPN = vpn.NewSession(&vpnwindows.Driver{}, vpn.Options{StartupTimeout: 3 * time.Minute})
+		opts.SetProtection = setAutostart
 	}
 }
 

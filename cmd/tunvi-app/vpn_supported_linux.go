@@ -24,5 +24,6 @@ func configureVPN(opts *gui.Options) {
 	})
 	if driver != nil {
 		opts.VPN = vpn.NewSession(driver, vpn.Options{})
+		opts.SetProtection = setAutostart
 	}
 }

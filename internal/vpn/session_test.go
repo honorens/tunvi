@@ -26,7 +26,7 @@ func testRequest(t *testing.T, policy Policy) Request {
 	if err != nil {
 		t.Fatalf("parse test profile: %v", err)
 	}
-	return Request{p, policy}
+	return Request{Profile: p, Policy: policy}
 }
 
 type testDriver struct {

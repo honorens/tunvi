@@ -4,6 +4,7 @@
     <string name="vpn_connecting">Connecting VPN…</string>
     <string name="vpn_connected">VPN connected</string>
     <string name="vpn_reconnecting">Recovering VPN connection…</string>
+    <string name="vpn_blocked">Reconnecting VPN. The internet is blocked until then.</string>
     <string name="vpn_disconnecting">Disconnecting VPN…</string>
     <string name="vpn_disconnect">Disconnect</string>
 </resources>

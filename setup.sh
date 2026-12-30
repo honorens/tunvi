@@ -7,7 +7,8 @@
 #   ./setup.sh --mode proxy vpn.example.com      proxy: Xray only, behind your existing reverse proxy
 #   ./setup.sh --force ...                       regenerate all keys (old links stop working)
 #
-# Environment: OUTBOUND_IP=<second IPv4> BLOCK_RU=0 GUARD=0|1 XRAY_IMAGE=... GUARD_IMAGE=...
+# Environment: TUNVI_NAME=<name in the apps, such as NL or NL-2>
+#              OUTBOUND_IP=<second IPv4> BLOCK_RU=0 GUARD=0|1 XRAY_IMAGE=... GUARD_IMAGE=...
 #              proxy mode: PROXY_NETWORK=web PROXY_UPSTREAM=tunvi XRAY_PORT=<port>
 #
 # Output: xray/config.json (server), .env (compose), allow.txt (guard), and in client/:
@@ -17,7 +18,7 @@ umask 077
 cd "$(dirname "$0")"
 
 die() { echo "setup: $*" >&2; exit 1; }
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 FORCE=0 MODE=tls DOMAIN=''
 while [[ $# -gt 0 ]]; do
@@ -44,6 +45,7 @@ if [[ "$MODE" == proxy ]]; then
 else
   GUARD=${GUARD:-1}
 fi
+[[ -z ${TUNVI_NAME:-} || "$TUNVI_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,63}$ ]] || die 'invalid TUNVI_NAME'
 [[ "$BLOCK_RU" =~ ^[01]$ && "$GUARD" =~ ^[01]$ ]] || die 'BLOCK_RU and GUARD must be 0 or 1'
 [[ -z "$OUTBOUND_IP" || "$OUTBOUND_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die 'invalid OUTBOUND_IP'
 if [[ -e xray/config.json && $FORCE == 0 ]]; then
@@ -183,7 +185,7 @@ chmod 644 allow.txt
 xray run -test -c /etc/xray/config.json >/dev/null
 
 # --- client files -------------------------------------------------------------------------
-NAME="tunvi-$DOMAIN"
+NAME=${TUNVI_NAME:-tunvi-$DOMAIN}
 LINK="vless://$UUID@$DOMAIN:443?encryption=$(enc "$ENCRYPTION")&flow=xtls-rprx-vision&type=xhttp"
 LINK+="&path=$(enc "$XHTTP_PATH")&mode=$XHTTP_MODE&security=$SECURITY&sni=$DOMAIN&fp=firefox"
 if [[ "$MODE" == reality ]]; then

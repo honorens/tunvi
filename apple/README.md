@@ -30,7 +30,12 @@ link. On iOS the link is a device-only, non-synchronizing item in the shared Key
 provider consumes it after startup verification, or either process revokes
 it during rollback. It stays in provider memory only as long as required to
 re-establish the engine on a new network. A tunnel cannot be started from
-Settings alone without a new handoff from Tunvi.
+Settings alone without a new handoff from Tunvi, except with *Connect when the device starts* on iOS:
+the provider then leaves the item in the Keychain, and the app turns on Connect On Demand after the
+first verified connection. A disconnect in Tunvi first turns it off, then deletes the item.
+
+With the kill switch the provider answers a failed engine or probe by starting the engine again
+instead of ending the tunnel. `includeAllNetworks` keeps traffic off the physical network meanwhile.
 
 Before installing on a device, verify that the signed app and nested
 extension each have `packet-tunnel-provider` and an identical expanded

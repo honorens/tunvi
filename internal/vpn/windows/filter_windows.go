@@ -35,6 +35,7 @@ var (
 	ifIndexField  = sdkGUID("{667fd755-d695-434a-8af5-d3835a1259bc}")
 	localIPField  = sdkGUID("{d9ee00de-c1ef-4617-bfe3-ffd8f5a08957}")
 	remoteIPField = sdkGUID("{b235ae9a-1d64-49b8-a44c-5ff3d9095045}")
+	localPort     = sdkGUID("{0c1ba1af-5765-453f-af22-a8f791ac775b}")
 	remotePort    = sdkGUID("{c35a604d-d22b-4e1a-91b4-68f674ee674b}")
 	protocolField = sdkGUID("{3971ef2b-623e-4f9a-8cb1-6e79b806b9a7}")
 	appIDField    = sdkGUID("{d78e1e87-8644-4ea5-9437-d809ecefc971}")
@@ -130,9 +131,12 @@ func closeFirewall(handle win.Handle) error {
 	return nativeStatus(wfpClose, uintptr(handle))
 }
 
-// installFirewall creates all rules atomically in one dynamic WFP session.
-// Keep it open until the engine and the owned adapter have quiesced.
-func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, endpoint netip.AddrPort, dns netip.Addr) (win.Handle, error) {
+type addRule func(layer win.GUID, weight uint8, permit bool, conds ...wfpCondition) error
+
+// openFirewall creates all rules atomically in one dynamic WFP session, which
+// Windows ends together with this process. The conditions app and system match
+// only this program running as LocalSystem.
+func openFirewall(rules func(add addRule, app, system wfpCondition) error) (win.Handle, error) {
 	for _, proc := range []*win.LazyProc{wfpOpen, wfpClose, wfpBegin, wfpCommit, wfpAbort, wfpSublayer, wfpAdd, wfpGetAppID, wfpFree} {
 		if err := proc.Find(); err != nil {
 			return 0, err
@@ -161,8 +165,6 @@ func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, en
 	token := wfpBlob{size: system.Length(), data: (*byte)(unsafe.Pointer(system))}
 	var pin runtime.Pinner
 	pin.Pin(&token)
-	pin.Pin(&tunLUID)
-	pin.Pin(&physical.luid)
 	defer pin.Unpin()
 	key, err := win.GenerateGUID()
 	if err != nil {
@@ -205,8 +207,35 @@ func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, en
 			runtime.KeepAlive(filter)
 			return err
 		}
-		loopback := wfpScalar(flagsField, 3, 1)
-		loopback.match = 6 // FWP_MATCH_FLAGS_ALL_SET
+		return rules(add, wfpScalar(appIDField, 12, uintptr(unsafe.Pointer(app))),
+			wfpScalar(userIDField, 14, uintptr(unsafe.Pointer(&token))))
+	}
+	if err := install(); err != nil {
+		_ = nativeStatus(wfpAbort, uintptr(handle))
+		return fail(err)
+	}
+	if err := nativeStatus(wfpCommit, uintptr(handle)); err != nil {
+		_ = nativeStatus(wfpAbort, uintptr(handle))
+		return fail(err)
+	}
+	return handle, nil
+}
+
+func loopbackOnly() wfpCondition {
+	c := wfpScalar(flagsField, 3, 1)
+	c.match = 6 // FWP_MATCH_FLAGS_ALL_SET
+	return c
+}
+
+// installFirewall holds all traffic in the tunnel. Keep it open until the
+// engine and the owned adapter have quiesced.
+func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, endpoint netip.AddrPort, dns netip.Addr) (win.Handle, error) {
+	var pin runtime.Pinner
+	pin.Pin(&tunLUID)
+	pin.Pin(&physical.luid)
+	defer pin.Unpin()
+	return openFirewall(func(add addRule, app, system wfpCondition) error {
+		loopback := loopbackOnly()
 		tunALE := wfpScalar(ifLUIDField, 4, uintptr(unsafe.Pointer(&tunLUID)))
 		phyALE := wfpScalar(ifLUIDField, 4, uintptr(unsafe.Pointer(&physical.luid)))
 		ipPair := []wfpCondition{
@@ -215,9 +244,7 @@ func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, en
 		}
 		transport := append(append([]wfpCondition{}, ipPair...),
 			wfpScalar(protocolField, 1, win.IPPROTO_TCP), wfpScalar(remotePort, 2, uintptr(endpoint.Port())))
-		auth := append(append([]wfpCondition{}, transport...), phyALE,
-			wfpScalar(appIDField, 12, uintptr(unsafe.Pointer(app))),
-			wfpScalar(userIDField, 14, uintptr(unsafe.Pointer(&token))))
+		auth := append(append([]wfpCondition{}, transport...), phyALE, app, system)
 		dnsOnly := func(layer win.GUID, tun wfpCondition) error {
 			port := wfpScalar(remotePort, 2, 53)
 			server := wfpScalar(remoteIPField, 3, uintptr(binary.BigEndian.Uint32(dns.AsSlice())))
@@ -268,14 +295,37 @@ func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, en
 			}
 		}
 		return errors.Join(add(ipForward4, 0, false), add(ipForward6, 0, false))
-	}
-	if err := install(); err != nil {
-		_ = nativeStatus(wfpAbort, uintptr(handle))
-		return fail(err)
-	}
-	if err := nativeStatus(wfpCommit, uintptr(handle)); err != nil {
-		_ = nativeStatus(wfpAbort, uintptr(handle))
-		return fail(err)
-	}
-	return handle, nil
+	})
+}
+
+// installLockdown blocks everything while there is no tunnel, except what
+// leads to the next one: the server for this service, and an address lease on
+// another network. A block in one sublayer wins over a permit in another, so
+// it has to be closed after installFirewall has succeeded.
+func installLockdown(endpoint netip.AddrPort) (win.Handle, error) {
+	return openFirewall(func(add addRule, app, system wfpCondition) error {
+		loopback := loopbackOnly()
+		server := []wfpCondition{
+			wfpScalar(remoteIPField, 3, uintptr(binary.BigEndian.Uint32(endpoint.Addr().AsSlice()))),
+			wfpScalar(protocolField, 1, win.IPPROTO_TCP), wfpScalar(remotePort, 2, uintptr(endpoint.Port())),
+		}
+		lease := []wfpCondition{
+			wfpScalar(protocolField, 1, win.IPPROTO_UDP), wfpScalar(localPort, 2, 68), wfpScalar(remotePort, 2, 67),
+		}
+		for _, layer := range []win.GUID{aleConnect4, aleAccept4} {
+			if err := errors.Join(add(layer, 15, true, append(server[:len(server):len(server)], app, system)...),
+				add(layer, 15, true, lease...)); err != nil {
+				return err
+			}
+		}
+		if err := errors.Join(add(outTransport4, 15, true, server...), add(outTransport4, 15, true, lease...)); err != nil {
+			return err
+		}
+		for _, layer := range []win.GUID{aleConnect4, aleAccept4, aleConnect6, aleAccept6, outTransport4, outTransport6} {
+			if err := errors.Join(add(layer, 15, true, loopback), add(layer, 0, false)); err != nil {
+				return err
+			}
+		}
+		return errors.Join(add(ipForward4, 0, false), add(ipForward6, 0, false))
+	})
 }

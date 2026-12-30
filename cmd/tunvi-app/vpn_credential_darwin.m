@@ -9,6 +9,8 @@ NSString *const TunviOwnerKey = @"owner";
 NSString *const TunviOwner = @"io.github.honorens.tunvi.packet-v1";
 NSString *const TunviAttemptKey = @"attempt";
 NSString *const TunviDeadlineKey = @"deadline";
+NSString *const TunviKillSwitchKey = @"killSwitch";
+NSString *const TunviAutostartKey = @"autostart";
 NSString *const TunviHealthMessage = @"tunvi.health.v2:";
 NSString *const TunviTunnelErrorDomain = @"io.github.honorens.tunvi.packet";
 

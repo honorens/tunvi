@@ -463,6 +463,16 @@ func routeEqual(got, want netlink.Route) bool {
 	return got.Equal(want)
 }
 
+// repair restores the routes that the kernel drops together with an uplink. It
+// changes only objects of the plan, and the guard was in place all the time.
+func (o *policyOwner) repair(ctx context.Context) {
+	for _, route := range o.plan.routes() {
+		if ctx.Err() == nil {
+			_ = o.h.RouteReplace(&route) // verify decides whether it worked
+		}
+	}
+}
+
 func (o *policyOwner) verify(ctx context.Context) error {
 	p := o.plan
 	raw, err := nft(ctx, o.nft, "", "-j", "-a", "list", "ruleset")

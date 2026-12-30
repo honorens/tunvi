@@ -17,6 +17,11 @@ file. Both devices need this version. Tunvi can open saved QR images, connection
 and stop the camera or microphone, tap the close button or an empty part of the
 screen. Share invitations privately: they contain the server's access credentials.
 
+New: a kill switch keeps the internet blocked while a lost VPN reconnects. Tunvi can connect when the
+app opens or the device starts, and supports the always-on VPN of Android. Servers named after a country,
+such as `NL-2`, show its flag and are grouped. See
+[protection](https://github.com/honorens/tunvi/blob/main/docs/clients.md#protection).
+
 The server list is saved in encrypted storage. On computers Tunvi stays in the
 menu bar or notification area, where you can switch servers. It speaks 20 languages.
 

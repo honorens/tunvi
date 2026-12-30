@@ -96,6 +96,7 @@ Open an invitation or import the QR code, then press connect. Step by step: [doc
 
 - **Looks like an ordinary website.** Real certificate, port 443, and a plain 404 page for everyone without the key.
 - **Yours alone.** The app talks only to your server; there is no account, panel or tracking.
+- **Leak protection.** All traffic, DNS and WebRTC go through the tunnel, and a [kill switch](docs/clients.md#protection) blocks the rest.
 - **Small.** About 20 MB of memory for the VPN itself. Just one unprivileged container behind an existing Caddy.
 - **Safe to repeat.** Run the setup again to update; your link stays the same.
 
@@ -108,4 +109,5 @@ Working on the code: [docs/development.md](docs/development.md).
 MIT, see [LICENSE](LICENSE). The app includes the [Overpass](https://github.com/RedHatOfficial/Overpass)
 and [Noto](https://notofonts.github.io) fonts under the
 [SIL Open Font License](internal/gui/fonts/OFL.txt), and flags from
-[circle-flags](https://github.com/HatScripts/circle-flags) ([MIT](internal/gui/flags/LICENSE.md)).
+[circle-flags](https://github.com/HatScripts/circle-flags) ([MIT](internal/country/flags/LICENSE.md)).
+Country names come from the [Unicode CLDR](https://cldr.unicode.org) ([license](internal/country/names/LICENSE)).

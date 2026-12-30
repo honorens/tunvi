@@ -224,7 +224,7 @@ func TestCheck(t *testing.T) {
 	var commands []string
 	s := startServer(t, linux("0", "@tv step check\n@tv plan proxy on vpn.example.com\n", 0, &commands))
 	in := newInstaller(t)
-	i, err := in.Inspect(t.Context(), Request{Server: s.address, Password: secret, Domain: "vpn.example.com", Mode: ModeProxy, AllowRU: true, NewLink: true})
+	i, err := in.Inspect(t.Context(), Request{Server: s.address, Password: secret, Domain: "vpn.example.com", Mode: ModeProxy, Name: "NL 2", AllowRU: true, NewLink: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestCheck(t *testing.T) {
 		t.Fatalf("plan %q: %v", plan, err)
 	}
 	last := commands[len(commands)-1]
-	for _, want := range []string{"--events", "--check", "--mode", "proxy", "vpn.example.com", "BLOCK_RU="} {
+	for _, want := range []string{"--events", "--check", "--mode", "proxy", "vpn.example.com", "BLOCK_RU=", "TUNVI_NAME=", "NL 2"} {
 		if !strings.Contains(last, want) {
 			t.Errorf("%q is missing in %s", want, last)
 		}

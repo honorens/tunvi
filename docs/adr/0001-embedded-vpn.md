@@ -56,7 +56,11 @@ acceptance is not a dependency on someone else's public IP-check site.
 On failure, restart only while ownership is retained. Tear down per-session
 routes, DNS and the interface on cancel or terminal failure. Reconcile prior
 session state before reconnecting; never overwrite unrelated settings.
-An active tunnel's IPv6 blocking is not an always-on kill switch.
+The kill switch extends this: after a tunnel has been verified, a lost server
+or network no longer releases its routes or firewall. The owner reports
+Reconnecting and retries with growing pauses until an explicit disconnect.
+Starts without the app (boot, always-on, on demand) are protected from the
+beginning on Android, because nobody would notice their failure.
 
 ## Release targets and gates
 

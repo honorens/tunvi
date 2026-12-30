@@ -11,6 +11,8 @@ import (
 	"gioui.org/io/system"
 	"gioui.org/text"
 	"golang.org/x/image/math/fixed"
+
+	"github.com/honorens/tunvi/internal/country"
 )
 
 func TestLocalesAreComplete(t *testing.T) {
@@ -32,8 +34,13 @@ func TestLocalesAreComplete(t *testing.T) {
 			}
 		}
 	}
-	if len(flags()) != 20 {
+	if len(languages) != 20 {
 		t.Error("the app offers 20 languages")
+	}
+	for _, l := range languages {
+		if countryFlag(l.flag).Size().X == 0 {
+			t.Errorf("%s has no flag", l.code)
+		}
 	}
 }
 
@@ -65,7 +72,8 @@ func TestFontsCoverEveryLocale(t *testing.T) {
 			t.Fatal(err)
 		}
 		characters := map[rune]bool{}
-		for _, value := range append(slices.Collect(maps.Values(translated)), l.name) {
+		values := append(slices.Collect(maps.Values(translated)), l.name)
+		for _, value := range slices.AppendSeq(values, maps.Values(country.In(l.code))) {
 			for _, r := range value {
 				characters[r] = true
 			}

@@ -66,17 +66,59 @@ func (p *observedPackets) WritePacket(buf []byte) error {
 	return err
 }
 
-func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, publish reportState) (code vpn.Code) {
+// lockdown is the kill switch between two attempts of one request.
+type lockdown struct {
+	server   netip.AddrPort // valid once a tunnel to it has worked
+	firewall win.Handle
+}
+
+func (l *lockdown) close() error {
+	err := closeFirewall(l.firewall)
+	l.firewall = 0
+	return err
+}
+
+// run connects, and with the kill switch connects again until the request is
+// canceled. In between, the lockdown takes over before the firewall of the
+// tunnel is gone, and leaves after the next one is there.
+func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, publish reportState) vpn.Code {
+	var lock lockdown
+	for pause := firstPause; ; pause = min(2*pause, lastPause) {
+		begin := time.Now()
+		code := n.connect(ctx, id, req, publish, &lock)
+		if lock.firewall == 0 || ctx.Err() != nil || code == vpn.CodeCleanupFailed {
+			if lock.close() != nil {
+				code = vpn.CodeCleanupFailed
+			}
+			return code
+		}
+		publish(vpn.Reconnecting, nil)
+		if time.Since(begin) > time.Minute {
+			pause = firstPause // it had worked for a while
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+		}
+	}
+}
+
+func (n nativeTunnel) connect(ctx context.Context, id attemptID, req vpn.Request, publish reportState, lock *lockdown) (code vpn.Code) {
 	start, cancelStart := context.WithTimeout(ctx, 35*time.Second)
 	defer cancelStart()
 	if req.Policy != vpn.Strict || preflightPolicy() != nil {
 		return vpn.CodeUnsupported
 	}
 	// This is the only DNS bootstrap. The resolver runs before the first
-	// mutation. Never use automatic physical re-resolution or migration.
-	ips, err := net.DefaultResolver.LookupNetIP(start, "ip4", req.Profile.Host()+".")
-	if err != nil {
-		return vpn.CodeConnectFailed
+	// mutation. Behind the lockdown the address stays pinned.
+	var ips []netip.Addr
+	if lock.server.IsValid() {
+		ips = []netip.Addr{lock.server.Addr()}
+	} else {
+		var err error
+		if ips, err = net.DefaultResolver.LookupNetIP(start, "ip4", req.Profile.Host()+"."); err != nil {
+			return vpn.CodeConnectFailed
+		}
 	}
 	var endpoint netip.Addr
 	var physical linkBinding
@@ -119,8 +161,18 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 		watch  *routeWatch
 	)
 	defer func() {
-		publish(vpn.Disconnecting, nil)
 		var cleanup error
+		if lock.server.IsValid() && ctx.Err() == nil {
+			publish(vpn.Reconnecting, nil)
+			if lock.firewall == 0 {
+				var err error
+				if lock.firewall, err = installLockdown(lock.server); err != nil {
+					cleanup = errors.Join(cleanup, lock.close())
+				}
+			}
+		} else {
+			publish(vpn.Disconnecting, nil)
+		}
 		if watch != nil {
 			cleanup = errors.Join(cleanup, watch.close())
 		}
@@ -168,7 +220,7 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 	}
 	policy.ipv6 = if6.InterfaceIndex != 0
 	wfp, err = installFirewall(s.LUID(), if4.InterfaceIndex, if6.InterfaceIndex, physical, target, n.dns)
-	if err != nil || start.Err() != nil {
+	if err != nil || start.Err() != nil || lock.close() != nil {
 		return vpn.CodeConnectFailed
 	}
 	packetCtx, stopPackets := context.WithCancel(ctx)
@@ -246,6 +298,9 @@ func (n nativeTunnel) run(ctx context.Context, id attemptID, req vpn.Request, pu
 		return vpn.CodeProbeFailed
 	}
 	cancelStart()
+	if req.KillSwitch {
+		lock.server = target
+	}
 	publishHealthy := func() {
 		expires := time.Now().Add(checkPeriod + 5*time.Second)
 		publish(vpn.Connected, func() bool {
@@ -288,6 +343,9 @@ const (
 	checkPeriod  = 10 * time.Second
 	recoveryTime = 45 * time.Second
 	retryPause   = 500 * time.Millisecond
+
+	firstPause = time.Second
+	lastPause  = 30 * time.Second
 )
 
 // waitForInterfaces returns the IP settings of a new adapter, which Windows

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the fonts, flags and icons bundled with the graphical app.
+"""Rebuild the fonts, country names, flags and icons bundled with the graphical app.
 
 Run "make assets" after changing internal/gui/locales: Chinese, Japanese and
 Korean fonts contain only the characters that the app displays. Needs network
@@ -9,6 +9,7 @@ import json
 import subprocess
 import tempfile
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fontTools import subset
@@ -17,6 +18,7 @@ from fontTools.varLib import instancer
 
 ROOT = Path(__file__).resolve().parent.parent
 GUI = ROOT / "internal" / "gui"
+COUNTRY = ROOT / "internal" / "country"
 GOOGLE = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
 FLAGS = "https://raw.githubusercontent.com/HatScripts/circle-flags/gh-pages/"
 
@@ -40,12 +42,18 @@ FONTS = [
     ("noto-ko", "notosanskr/NotoSansKR%5Bwght%5D.ttf", {"wght": 500}, None, 380),
 ]
 
-# A flag stands for the language in the settings, not for a country of its speakers.
-LANGUAGES = {
-    "en": "gb", "zh": "cn", "hi": "in", "es": "es", "fr": "fr", "ar": "sa", "bn": "bd",
-    "pt": "br", "ru": "ru", "ur": "pk", "id": "id", "de": "de", "ja": "jp", "tr": "tr",
-    "vi": "vn", "ko": "kr", "fa": "ir", "it": "it", "th": "th", "pl": "pl",
-}
+CLDR = "https://raw.githubusercontent.com/unicode-org/cldr-json/48.0.0/cldr-json/cldr-localenames-full/main/"
+# ISO 3166-1 alpha-2, without uninhabited territories.
+COUNTRIES = """
+    ad ae af ag ai al am ao ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bw by bz
+    ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr
+    ga gb gd ge gf gg gh gi gl gm gn gp gq gr gt gu gw gy hk hn hr ht hu id ie il im in io iq ir is it je jm jo jp
+    ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms
+    mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa
+    re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tg th tj tk tl tm tn to tr tt
+    tv tw tz ua ug us uy uz va vc ve vg vi vn vu wf ws xk ye yt za zm zw
+""".split()
+LANGUAGES = "en zh hi es fr ar bn pt ru ur id de ja tr vi ko fa it th pl".split()
 NAMES = "简体中文 日本語 한국어"  # shown in every language
 
 
@@ -72,7 +80,8 @@ def build_font(source: Path, name: str, axes: dict, ranges, center: int) -> None
     font = instancer.instantiateVariableFont(TTFont(source), axes)
     if ranges is None:
         locale = json.loads((GUI / "locales" / f"{name.removeprefix('noto-')}.json").read_text("utf-8"))
-        characters = {ord(c) for c in "".join(locale.values()) + NAMES}
+        countries = json.loads((COUNTRY / "names" / f"{name.removeprefix('noto-')}.json").read_text("utf-8"))
+        characters = {ord(c) for c in "".join([*locale.values(), *countries.values(), NAMES])}
     else:
         characters = {c for first, last in ranges for c in range(first, min(last, 0x2FFFF) + 1)}
     options = subset.Options(layout_features=["*"], hinting=False, notdef_outline=True, name_IDs=[0, 1, 2, 13, 14])
@@ -88,6 +97,37 @@ def build_font(source: Path, name: str, axes: dict, ranges, center: int) -> None
 def render(svg: Path, side: int, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["rsvg-convert", "-w", str(side), "-h", str(side), "-o", target, svg], check=True)
+
+
+def build_names(work: Path) -> None:
+    """The names that people use, in every language of the app."""
+    short = {"HK", "MO", "PS"}  # their full names are official designations
+    target = COUNTRY / "names"
+    target.mkdir(parents=True, exist_ok=True)
+    download("https://www.unicode.org/license.txt", target / "LICENSE")
+    for language in LANGUAGES:
+        source = work / f"{language}.json"
+        download(f"{CLDR}{language}/territories.json", source)
+        territories = json.loads(source.read_text("utf-8"))["main"][language]["localeDisplayNames"]["territories"]
+        names = {c: territories.get(f"{c}-alt-short", territories[c]) if c in short else territories[c]
+                 for c in map(str.upper, COUNTRIES)}
+        (target / f"{language}.json").write_text(json.dumps(names, ensure_ascii=False, indent=1) + "\n", "utf-8")
+
+
+def build_flags(work: Path) -> None:
+    target = COUNTRY / "flags"
+    target.mkdir(parents=True, exist_ok=True)
+    download(FLAGS + "LICENSE.md", target / "LICENSE.md")
+
+    def build(country: str) -> None:
+        svg = work / f"{country}.svg"
+        download(f"{FLAGS}flags/{country}.svg", svg)
+        if (alias := svg.read_text("utf-8").strip()).endswith(".svg"):  # a symbolic link
+            download(f"{FLAGS}flags/{alias}", svg)
+        render(svg, 96, target / f"{country}.png")
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(build, COUNTRIES))
 
 
 def build_icons(work: Path) -> None:
@@ -107,6 +147,8 @@ def build_icons(work: Path) -> None:
 def main() -> None:
     with tempfile.TemporaryDirectory() as directory:
         work, sources = Path(directory), {}
+        build_names(work)  # before the fonts, which contain their characters
+        build_flags(work)
         for name, path, axes, ranges, center in FONTS:
             if path not in sources:
                 sources[path] = work / f"{len(sources)}.ttf"
@@ -115,13 +157,6 @@ def main() -> None:
         download(GOOGLE + "overpass/OFL.txt", GUI / "fonts" / "OFL.txt")
         download(GOOGLE + "notosans/OFL.txt", GUI / "fonts" / "OFL-Noto.txt")
 
-        flags = GUI / "flags"
-        flags.mkdir(exist_ok=True)
-        download(FLAGS + "LICENSE.md", flags / "LICENSE.md")
-        for language, country in LANGUAGES.items():
-            svg = work / f"{country}.svg"
-            download(f"{FLAGS}flags/{country}.svg", svg)
-            render(svg, 96, flags / f"{language}.png")
         build_icons(work)
 
 

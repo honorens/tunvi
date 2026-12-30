@@ -414,16 +414,16 @@ func digitSize(gtx layout.Context, characters int) unit.Sp {
 
 var digitLocale = system.Locale{Language: sourceLanguage, Direction: system.LTR}
 
-// progressRow shows how much is left without the number of digits.
-func (a *App) progressRow(done, count int) layout.Widget {
+// progressRow shows the current step out of all, without the number of digits.
+func (a *App) progressRow(step, count int) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		p := colors(a.theme)
-		label := fmt.Sprintf("%d / %d", done, count)
+		label := fmt.Sprintf("%d / %d", step, count)
 		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(12)}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(6))
 				rounded(gtx, size, 3, p.outline)
-				if width := size.X * done / count; width > 0 {
+				if width := size.X * step / count; width > 0 {
 					rounded(gtx, image.Pt(max(width, size.Y), size.Y), 3, p.accent)
 				}
 				return layout.Dimensions{Size: size}

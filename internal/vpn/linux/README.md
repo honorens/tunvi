@@ -36,7 +36,7 @@ table, with an unreachable fallback if its endpoint route disappears. No
 endpoint route is added to the normal route tables. The helper rejects
 competing IP rules, nftables or legacy firewall state, an ambiguous uplink,
 unexpected live links, and unsupported resolver configurations. There is no
-Russia bypass and no always-on kill switch.
+Russia bypass.
 
 The resolver must be systemd-resolved, with its local stub at
 `/run/systemd/resolve/stub-resolv.conf`, a supported `hosts:` line in
@@ -49,6 +49,11 @@ that both the exact query and response cross the packet path and has the
 helper verify enforcement before reporting Connected. It refreshes this
 proof, invalidates stale proof, and tears down after sustained probe failure
 or loss of enforcement. It never contacts a public IP-check service.
+
+With the kill switch, neither ends a tunnel that has worked. The guard stays and the app tries
+again; when the same uplink is back, the helper restores its routes. If the uplink has another
+address, everything stays blocked until the user disconnects and connects again. The guard ends
+when the app or the helper is gone, because the recovery timer then removes it.
 
 ## Explicit preview installation
 

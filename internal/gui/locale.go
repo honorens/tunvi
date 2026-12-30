@@ -3,8 +3,6 @@ package gui
 import (
 	"embed"
 	"encoding/json"
-	"image"
-	_ "image/png"
 	"os"
 	"slices"
 	"strings"
@@ -12,6 +10,8 @@ import (
 
 	"gioui.org/io/system"
 	"gioui.org/op/paint"
+
+	"github.com/honorens/tunvi/internal/country"
 )
 
 const (
@@ -19,37 +19,38 @@ const (
 	automatic      = "auto"
 )
 
+// A flag stands for the language in the settings, not for a country of its speakers.
 type language struct {
-	code, name string
-	rtl        bool
+	code, name, flag string
+	rtl              bool
 }
 
 // languages are ordered by the number of speakers. English is the source
 // language: its strings are the keys of every file in locales.
 var languages = []language{
-	{code: "en", name: "English"},
-	{code: "zh", name: "简体中文"},
-	{code: "hi", name: "हिन्दी"},
-	{code: "es", name: "Español"},
-	{code: "fr", name: "Français"},
-	{code: "ar", name: "العربية", rtl: true},
-	{code: "bn", name: "বাংলা"},
-	{code: "pt", name: "Português"},
-	{code: "ru", name: "Русский"},
-	{code: "ur", name: "اردو", rtl: true},
-	{code: "id", name: "Bahasa Indonesia"},
-	{code: "de", name: "Deutsch"},
-	{code: "ja", name: "日本語"},
-	{code: "tr", name: "Türkçe"},
-	{code: "vi", name: "Tiếng Việt"},
-	{code: "ko", name: "한국어"},
-	{code: "fa", name: "فارسی", rtl: true},
-	{code: "it", name: "Italiano"},
-	{code: "th", name: "ไทย"},
-	{code: "pl", name: "Polski"},
+	{code: "en", name: "English", flag: "GB"},
+	{code: "zh", name: "简体中文", flag: "CN"},
+	{code: "hi", name: "हिन्दी", flag: "IN"},
+	{code: "es", name: "Español", flag: "ES"},
+	{code: "fr", name: "Français", flag: "FR"},
+	{code: "ar", name: "العربية", flag: "SA", rtl: true},
+	{code: "bn", name: "বাংলা", flag: "BD"},
+	{code: "pt", name: "Português", flag: "BR"},
+	{code: "ru", name: "Русский", flag: "RU"},
+	{code: "ur", name: "اردو", flag: "PK", rtl: true},
+	{code: "id", name: "Bahasa Indonesia", flag: "ID"},
+	{code: "de", name: "Deutsch", flag: "DE"},
+	{code: "ja", name: "日本語", flag: "JP"},
+	{code: "tr", name: "Türkçe", flag: "TR"},
+	{code: "vi", name: "Tiếng Việt", flag: "VN"},
+	{code: "ko", name: "한국어", flag: "KR"},
+	{code: "fa", name: "فارسی", flag: "IR", rtl: true},
+	{code: "it", name: "Italiano", flag: "IT"},
+	{code: "th", name: "ไทย", flag: "TH"},
+	{code: "pl", name: "Polski", flag: "PL"},
 }
 
-//go:embed locales/*.json flags/*.png
+//go:embed locales/*.json
 var localeFiles embed.FS
 
 func languageIndex(code string) int {
@@ -70,23 +71,20 @@ func readLocale(code string) (map[string]string, error) {
 	return translated, json.Unmarshal(data, &translated)
 }
 
-// flags are decoded when the settings are opened for the first time.
-var flags = sync.OnceValue(func() []paint.ImageOp {
-	images := make([]paint.ImageOp, len(languages))
-	for i, l := range languages {
-		f, err := localeFiles.Open("flags/" + l.code + ".png")
-		if err != nil {
-			panic("missing bundled flag: " + l.code)
-		}
-		img, _, err := image.Decode(f)
-		_ = f.Close()
-		if err != nil {
-			panic("invalid bundled flag: " + l.code)
-		}
-		images[i] = paint.NewImageOp(img)
+var flagImages sync.Map // decoded when they are shown for the first time
+
+// countryFlag is the round flag of a country, whose code must be one of the bundled ones.
+func countryFlag(code string) paint.ImageOp {
+	if image, ok := flagImages.Load(code); ok {
+		return image.(paint.ImageOp)
 	}
-	return images
-})
+	img, err := country.Flag(code)
+	if err != nil {
+		panic(err)
+	}
+	image, _ := flagImages.LoadOrStore(code, paint.NewImageOp(img))
+	return image.(paint.ImageOp)
+}
 
 func (a *App) tr(source string) string {
 	if localized, ok := a.strings[source]; ok {
@@ -100,7 +98,7 @@ func (a *App) setLanguage(code string) {
 	if err != nil {
 		code, translated = sourceLanguage, nil
 	}
-	a.lang, a.strings = code, translated
+	a.lang, a.strings, a.countries = code, translated, country.In(code)
 	a.theme.Face = typefaces(overpass, code)
 }
 

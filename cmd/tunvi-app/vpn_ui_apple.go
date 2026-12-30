@@ -7,8 +7,8 @@ package main
 #include "TunviVPN.h"
 
 extern void tunviVPNReply(uint64_t id, int32_t state, int32_t code, int32_t verified);
-static inline void tunviAppleVPNRequest(uint64_t id, int32_t op, const char *link, int32_t policy) {
-	TunviVPNRequest(id, op, link, policy, tunviVPNReply);
+static inline void tunviAppleVPNRequest(uint64_t id, int32_t op, const char *link, int32_t policy, int32_t enabled) {
+	TunviVPNRequest(id, op, link, policy, enabled, tunviVPNReply);
 }
 */
 import "C"
@@ -89,7 +89,11 @@ func appleVPNRequest(ctx context.Context, op C.int32_t, req vpn.Request) (appleR
 	if req.Profile.IsValid() {
 		secret = C.CString(req.Profile.Link())
 	}
-	C.tunviAppleVPNRequest(C.uint64_t(id), op, secret, C.int32_t(req.Policy))
+	enabled := C.int32_t(0)
+	if req.KillSwitch {
+		enabled = 1
+	}
+	C.tunviAppleVPNRequest(C.uint64_t(id), op, secret, C.int32_t(req.Policy), enabled)
 	if secret != nil {
 		C.free(unsafe.Pointer(secret))
 	}

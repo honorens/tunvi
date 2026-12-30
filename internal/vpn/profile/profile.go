@@ -170,6 +170,12 @@ func (p Profile) Port() uint16 {
 	return 0
 }
 
+// SameServer reports whether both profiles lead to one server with the same
+// keys, whatever their names are.
+func (p Profile) SameServer(other Profile) bool {
+	return p.IsValid() && other.IsValid() && p.data.host == other.data.host && p.data.connection == other.data.connection
+}
+
 // IsValid reports whether the profile was successfully parsed.
 func (p Profile) IsValid() bool { return p.data != nil }
 

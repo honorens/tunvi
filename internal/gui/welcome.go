@@ -267,6 +267,9 @@ func (a *App) dashboard(gtx layout.Context, act action) layout.Dimensions {
 	if side < 2 {
 		return layout.Dimensions{Size: size}
 	}
+	if a.screen == screenWelcome && a.prefs.KillSwitch && a.vpnSnapshot().State == vpn.Reconnecting {
+		a.blockedCaption(gtx, image.Pt(size.X, (size.Y+side)/2+pad))
+	}
 	gtx.Constraints = layout.Exact(image.Pt(side, side))
 	defer op.Offset(size.Sub(gtx.Constraints.Max).Div(2)).Push(gtx.Ops).Pop()
 	a.drawDial(gtx, act, side)
@@ -285,11 +288,11 @@ func (a *App) dashboard(gtx layout.Context, act action) layout.Dimensions {
 			semantic.DescriptionOp(a.tr(a.step.Title())).Add(gtx.Ops)
 		} else if a.screen == screenWelcome {
 			s := a.vpnSnapshot()
-			detail := a.tr(vpnStatus(s.State))
+			detail := a.tr(a.vpnStatus(s.State))
 			if s.Code != vpn.CodeOK {
 				detail = a.tr(s.Code.Error())
 			} else if a.vpn.selected != nil {
-				detail += " · " + a.vpn.selected.profile.Label()
+				detail += " · " + a.serverLabel(a.vpn.selected)
 			}
 			semantic.DescriptionOp(detail).Add(gtx.Ops)
 		}
@@ -305,6 +308,19 @@ func (a *App) dashboard(gtx layout.Context, act action) layout.Dimensions {
 		act.click.Layout(gtx, target)
 	}
 	return layout.Dimensions{Size: size}
+}
+
+// blockedCaption explains under the dial why nothing on the device is online.
+func (a *App) blockedCaption(gtx layout.Context, at image.Point) {
+	width := min(at.X-2*gtx.Dp(24), gtx.Dp(360))
+	if width <= 0 {
+		return
+	}
+	defer op.Offset(image.Pt((at.X-width)/2, at.Y)).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, max(0, gtx.Constraints.Max.Y-at.Y))}
+	l := strong(a.theme, a.tr(blockedStatus))
+	l.Alignment = text.Middle
+	l.Layout(gtx)
 }
 
 // wave is the progress of the ripple that invites to press the dial. A device

@@ -85,7 +85,10 @@ func TestLongCodeIsCheckedStepByStep(t *testing.T) {
 	if h.code.field.problem == "" || h.code.field.Text() == "" {
 		t.Fatal("a step in the wrong place was accepted or erased")
 	}
-	for _, step := range steps {
+	for i, step := range steps {
+		if i > 0 && h.code.field.placeholder != "000 000 000 000" {
+			t.Fatalf("step %d has the placeholder %q", i+1, h.code.field.placeholder)
+		}
 		h.code.field.SetText(step[:6])
 		h.frame()
 		h.code.field.SetText(step)

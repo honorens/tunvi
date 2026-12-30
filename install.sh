@@ -13,6 +13,7 @@
 # Running it again updates the server and keeps the link.
 #
 # Environment: BLOCK_RU, GUARD, OUTBOUND_IP, XRAY_IMAGE, GUARD_IMAGE (see setup.sh)
+#              TUNVI_NAME=<name in the apps, such as NL-2; default: the country of the server>
 #              DEFAULT_DOMAIN=<domain for a new setup when none is given>
 #              TUNVI_DIR=/opt/tunvi  TUNVI_RELEASE=<base URL of the release files>
 set -Eeuo pipefail
@@ -228,6 +229,24 @@ source_files() {
   fi
 }
 
+# The apps show the flag and the servers of a country together if the name of a server is a
+# country code with an optional number. Without TUNVI_NAME this asks Cloudflare, once, where
+# the server is. Any other name stays, also when the keys change.
+name_link() {
+  local file=$1 link previous='' name=${TUNVI_NAME:-}
+  link=$(<"$file")
+  if [[ -z "$name" ]]; then
+    ! installed || previous=$(<"$DIR/client/link.txt")
+    name=${previous#*#}
+    if [[ "$name" =~ ^(tunvi-|tunnelvision-|$) ]]; then
+      name=$(curl -qfsS --max-time 5 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null |
+        sed -nE 's/^loc=([A-Z]{2})$/\1/p') || return 0
+      [[ -n "$name" && "$name" != XX ]] || return 0
+    fi
+  fi
+  printf '%s#%s\n' "${link%%#*}" "${name// /%20}" > "$file"
+}
+
 candidate() { LC_ALL=C apt-cache policy "$1" | awk '$1=="Candidate:" && $2!="(none)" {print $2}'; }
 
 install_docker() {
@@ -297,6 +316,7 @@ configure() {
     sed -i '/^XRAY_IMAGE=/d; /^GUARD_IMAGE=/d' "$next/.env"
     printf 'XRAY_IMAGE=%s\nGUARD_IMAGE=%s\n' "$XRAY_IMAGE" "$GUARD_IMAGE" >> "$next/.env"
   fi
+  name_link "$next/client/link.txt"
   quiet compose_at "$next" config -q || die config 'The Docker Compose configuration is invalid.'
   local images
   images=$(compose_at "$next" config --images)
@@ -423,6 +443,8 @@ choose_domain() {
   [[ "$MODE" =~ ^(tls|reality|proxy)$ && ${#DOMAIN} -le 253 &&
      "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])$ ]] ||
     die usage 'Invalid domain or installation mode.'
+  [[ -z ${TUNVI_NAME:-} || "$TUNVI_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,63}$ ]] ||
+    die usage 'TUNVI_NAME takes letters, digits, spaces, dots, dashes and underscores.'
 }
 
 check_dns() {

@@ -53,8 +53,17 @@ the reserved `invalid.` name to verify the path in both directions. The
 server's `BLOCK_RU` policy still applies; the preview does not bypass blocked
 sites. Vision's upstream UDP/443 rejection is retained. No telemetry is sent.
 
-These are intended safeguards, not a documented always-on kill switch.
-After disconnect or terminal failure the OS routes normally again. No
+The [kill switch](clients.md#protection) keeps the routes or the firewall of a tunnel that has worked, and
+tries again until someone disconnects. Its limits differ:
+
+| Target | Lost server or network | Lost VPN process |
+|---|---|---|
+| Android | the TUN stays | restarted by Android or the app; use the always-on VPN of Android to block in between |
+| Windows | a firewall blocks all but the server | rules end with the service, which Windows starts again |
+| Linux preview | the nftables guard stays; another uplink address needs a new connection | the guard ends when the app or the helper is gone |
+| macOS, iOS | `includeAllNetworks` while the provider reconnects | handled by the system |
+
+Without the kill switch, and after a disconnect, the OS routes normally again. No
 platform should be treated as release-ready without the signed package,
 permission flow, separate-app traffic, both IP families, recovery, and
 profile retention checks described in the ADR.

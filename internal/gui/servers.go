@@ -1,11 +1,13 @@
 package gui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"image"
 	"image/color"
 	"slices"
+	"strconv"
 	"time"
 
 	"gioui.org/font"
@@ -13,8 +15,10 @@ import (
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/text"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
+	"github.com/honorens/tunvi/internal/country"
 	"github.com/honorens/tunvi/internal/vpn"
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
@@ -83,8 +87,10 @@ func (v *vpnView) add(p profile.Profile, choose bool) bool {
 		v.problem = "This isn't a supported Tunvi link."
 		return false
 	}
-	i := slices.IndexFunc(v.servers, func(row *serverRow) bool { return row.profile.Link() == p.Link() })
-	if i < 0 {
+	i := slices.IndexFunc(v.servers, func(row *serverRow) bool { return row.profile.SameServer(p) })
+	if i >= 0 {
+		v.servers[i].profile = p // it may have a new name
+	} else {
 		if len(v.servers) >= maxServers {
 			v.problem = "Remove a server before adding more."
 			return false
@@ -98,6 +104,52 @@ func (v *vpnView) add(p profile.Profile, choose bool) bool {
 	}
 	v.problem = ""
 	return true
+}
+
+// serverGroup is a country with its servers, or one server without a country.
+type serverGroup struct {
+	country string // code
+	rows    []*serverRow
+}
+
+func (r *serverRow) place() (country.Place, bool) { return country.Parse(r.profile.Label()) }
+
+// groups brings the servers of a country together, sorted by their numbers.
+// Groups keep the order in which their first servers were added.
+func (v *vpnView) groups() []serverGroup {
+	var groups []serverGroup
+	for _, row := range v.servers {
+		place, ok := row.place()
+		if ok {
+			if i := slices.IndexFunc(groups, func(g serverGroup) bool { return g.country == place.Code }); i >= 0 {
+				groups[i].rows = append(groups[i].rows, row)
+				continue
+			}
+		}
+		groups = append(groups, serverGroup{country: place.Code, rows: []*serverRow{row}})
+	}
+	for _, group := range groups {
+		slices.SortStableFunc(group.rows, func(a, b *serverRow) int {
+			first, _ := a.place()
+			second, _ := b.place()
+			return cmp.Compare(first.Number, second.Number)
+		})
+	}
+	return groups
+}
+
+// serverLabel translates the name of a server that follows the template of
+// package country, and leaves other names alone.
+func (a *App) serverLabel(row *serverRow) string {
+	place, ok := row.place()
+	if !ok {
+		return row.profile.Label()
+	}
+	name := a.countries.Name(place.Code)
+	if place.Number > 0 {
+		name += " " + strconv.Itoa(place.Number)
+	}
+	return name
 }
 
 func (v *vpnView) removeSelected() {
@@ -206,12 +258,56 @@ func (a *App) serversScreen(gtx layout.Context) []layout.Widget {
 		return append(rows, a.noServers)
 	}
 	connected := a.vpnSnapshot().State == vpn.Connected
-	for _, row := range v.servers {
+	for _, group := range v.groups() {
+		if len(group.rows) > 1 {
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				return a.countryCard(gtx, group, connected)
+			})
+			continue
+		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return a.serverCard(gtx, row, connected && row == v.selected)
+			return a.serverCard(gtx, group.rows[0], connected && group.rows[0] == v.selected, false)
 		})
 	}
 	return rows
+}
+
+// countryCard holds the servers of one country under its flag and name.
+func (a *App) countryCard(gtx layout.Context, group serverGroup, connected bool) layout.Dimensions {
+	return layout.Background{}.Layout(gtx,
+		func(gtx layout.Context) layout.Dimensions {
+			rounded(gtx, gtx.Constraints.Min, corner, colors(a.theme).surface)
+			return layout.Dimensions{Size: gtx.Constraints.Min}
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(56))
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(serverIcon(flagGlyph(group.country), colors(a.theme).muted, 28)),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min.Y = 0
+						l := label(a.theme, 16, a.countries.Name(group.country))
+						l.Font.Weight, l.MaxLines = font.Bold, 1
+						return l.Layout(gtx)
+					}))
+			})}
+			for _, row := range group.rows {
+				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: 6, Right: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return a.serverCard(gtx, row, connected && row == a.vpn.selected, true)
+					})
+				}))
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+		})
+}
+
+// serverIcon is the space in front of the name of a server.
+func serverIcon(glyph inputGlyph, ink color.NRGBA, side unit.Dp) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(52), gtx.Dp(48)))
+		return layout.Center.Layout(gtx, icon(glyph, ink, side))
+	}
 }
 
 func (a *App) noServers(gtx layout.Context) layout.Dimensions {
@@ -233,15 +329,20 @@ func (a *App) noServers(gtx layout.Context) layout.Dimensions {
 
 // serverCard is one line: the server itself, and for the selected one what can
 // be done with it. Name and address share a single keyboard and reader target.
-func (a *App) serverCard(gtx layout.Context, row *serverRow, connected bool) layout.Dimensions {
+// In the card of its country a server is told apart by its number and address.
+func (a *App) serverCard(gtx layout.Context, row *serverRow, connected, grouped bool) layout.Dimensions {
 	v, p := &a.vpn, colors(a.theme)
 	selected := row == v.selected
-	fill, ink, glyph := p.surface, p.muted, serverGlyph
+	fill, ink := p.surface, p.muted
+	radius := corner
+	if grouped {
+		radius = corner - 6 // parallel to the card around it
+	}
 	if selected {
 		fill, ink = mix(fill, p.accent, .12), p.accentInk
 	}
 	if connected {
-		fill, ink, glyph = mix(p.surface, p.success, .12), p.successInk, lockedGlyph
+		fill, ink = mix(p.surface, p.success, .12), p.successInk
 	}
 	if a.active(gtx, &row.choose) {
 		fill = mix(fill, p.ink, .06)
@@ -249,17 +350,17 @@ func (a *App) serverCard(gtx layout.Context, row *serverRow, connected bool) lay
 	return layout.Background{}.Layout(gtx,
 		func(gtx layout.Context) layout.Dimensions {
 			size := gtx.Constraints.Min
-			rounded(gtx, size, corner, fill)
+			rounded(gtx, size, radius, fill)
 			focused := gtx.Focused(&row.choose)
 			if line := p.buttonOutline(ink, focused); line.A != 0 && (selected || !p.light && focused) {
-				border(gtx, size, 1, corner-1, 1, line)
+				border(gtx, size, 1, radius-1, 1, line)
 			}
 			return layout.Dimensions{Size: size}
 		},
 		func(gtx layout.Context) layout.Dimensions {
 			children := []layout.FlexChild{layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return row.choose.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return a.serverName(gtx, row, glyph, ink, selected)
+					return a.serverName(gtx, row, ink, selected, connected, grouped)
 				})
 			})}
 			if selected {
@@ -281,37 +382,68 @@ func (a *App) serverCard(gtx layout.Context, row *serverRow, connected bool) lay
 		})
 }
 
-func (a *App) serverName(gtx layout.Context, row *serverRow, glyph inputGlyph, ink color.NRGBA, selected bool) layout.Dimensions {
+func (a *App) serverName(gtx layout.Context, row *serverRow, ink color.NRGBA, selected, connected, grouped bool) layout.Dimensions {
 	pointer.CursorPointer.Add(gtx.Ops)
 	semantic.Button.Add(gtx.Ops)
 	semantic.SelectedOp(selected).Add(gtx.Ops)
-	semantic.LabelOp(row.profile.Label()).Add(gtx.Ops)
+	name, place := a.serverLabel(row), country.Place{}
+	semantic.LabelOp(name).Add(gtx.Ops)
 	detail := "Select server"
-	if selected {
+	switch {
+	case connected:
+		detail = "Connected"
+	case selected:
 		detail = "Selected server"
 	}
-	semantic.DescriptionOp(a.tr(detail)).Add(gtx.Ops)
-	gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(64))
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+	semantic.DescriptionOp(row.profile.Host() + " · " + a.tr(detail)).Add(gtx.Ops)
+	left := serverIcon(serverGlyph, ink, 22)
+	if parsed, ok := row.place(); ok {
+		place = parsed
+		left = serverIcon(flagGlyph(place.Code), ink, 28)
+	}
+	height := gtx.Dp(64)
+	lines := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(52), gtx.Dp(48)))
-			return layout.Center.Layout(gtx, icon(glyph, ink, 22))
+			l := label(a.theme, 16, name)
+			l.Font.Weight, l.MaxLines = font.Bold, 1
+			return l.Layout(gtx)
 		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			l := label(a.theme, 13, row.profile.Host())
+			l.Color, l.MaxLines = colors(a.theme).muted, 1
+			return l.Layout(gtx)
+		}),
+	}
+	if grouped {
+		height = gtx.Dp(52)
+		left = serverIcon(serverGlyph, ink, 20)
+		if place.Number > 0 {
+			left = func(gtx layout.Context) layout.Dimensions {
+				// As wide as the flag above it.
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(46), gtx.Dp(48)))
+				l := strong(a.theme, strconv.Itoa(place.Number))
+				l.Color, l.MaxLines = ink, 1
+				return layout.Center.Layout(gtx, l.Layout)
+			}
+		}
+		lines = []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			l := label(a.theme, 14, row.profile.Host())
+			l.MaxLines = 1
+			return l.Layout(gtx)
+		})}
+	}
+	gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, height)
+	children := []layout.FlexChild{
+		layout.Rigid(left),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = 0
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					l := label(a.theme, 16, row.profile.Label())
-					l.Font.Weight, l.MaxLines = font.Bold, 1
-					return l.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					l := label(a.theme, 13, row.profile.Host())
-					l.Color, l.MaxLines = colors(a.theme).muted, 1
-					return l.Layout(gtx)
-				}))
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, lines...)
 		}),
-	)
+	}
+	if connected {
+		children = append(children, layout.Rigid(icon(lockedGlyph, ink, 20)))
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 }
 
 func (a *App) addServerRow() layout.Widget {

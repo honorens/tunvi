@@ -20,6 +20,7 @@ import (
 	"github.com/honorens/tunvi/internal/clients"
 	"github.com/honorens/tunvi/internal/deploy"
 	"github.com/honorens/tunvi/internal/invite"
+	"github.com/honorens/tunvi/internal/vpn"
 	"github.com/honorens/tunvi/internal/vpn/profile"
 )
 
@@ -31,6 +32,7 @@ var errNoGPU = errors.New("this machine cannot render")
 type scene struct {
 	name  string
 	phone bool
+	vpn   bool // with a native tunnel
 	setup func(*App) error
 }
 
@@ -67,7 +69,7 @@ func scenes() []scene {
 		{name: "servers", setup: servers},
 		{name: "servers-phone", phone: true, setup: servers},
 		{name: "settings", setup: settings},
-		{name: "settings-phone", phone: true, setup: settings},
+		{name: "settings-phone", phone: true, vpn: true, setup: settings},
 		{name: "share-code", setup: share(func(s *sharing) { s.tab, s.code = shareDigits, "482915" })},
 		{name: "share-code-phone", phone: true, setup: share(func(s *sharing) { s.tab, s.code = shareDigits, "482915" })},
 		{name: "share-digits-phone", phone: true, setup: share(func(s *sharing) { s.tab, s.long, s.step = shareDigits, true, 2 })},
@@ -98,7 +100,9 @@ func scenes() []scene {
 
 func servers(a *App) error {
 	a.vpn.add(parsedProfile(sampleVPLink), true)
-	a.vpn.add(parsedProfile(secondLink), false)
+	for _, server := range [][2]string{{"ams1.example.com", "NL-1"}, {"fra.example.com", "Germany"}, {"ams2.example.com", "NL-2"}} {
+		a.vpn.add(parsedProfile(namedLink(server[0], server[1])), false)
+	}
 	a.show(screenServers)
 	return nil
 }
@@ -156,6 +160,15 @@ func (s scene) render() (*image.RGBA, error) {
 	}
 	opts.PlayAudio = func(context.Context, []byte) error { return nil }
 	opts.SaveFile = func(context.Context, invite.File) error { return nil }
+	if s.vpn {
+		opts.VPN = vpn.NewSession(guiVPNDriver{}, vpn.Options{})
+		defer opts.VPN.Close()
+		opts.SetProtection = func(context.Context, vpn.Protection) error { return nil }
+		opts.SystemProtection = func(context.Context) error { return nil }
+		for opts.VPN.Snapshot().State != vpn.Idle {
+			time.Sleep(time.Millisecond)
+		}
+	}
 	a, err := New(nil, opts)
 	if err != nil {
 		return nil, err

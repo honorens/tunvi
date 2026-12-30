@@ -11,6 +11,8 @@ trap 'rm -f "$list"' EXIT
 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{"\t"}}{{.Version}}{{"\t"}}{{.Dir}}{{end}}{{end}}' "$@" \
   | LC_ALL=C sort -u > "$list"
 cp LICENSE "$out/Tunvi-LICENSE"
+cp internal/country/flags/LICENSE.md "$out/circle-flags-LICENSE.md"
+cp internal/country/names/LICENSE "$out/Unicode-CLDR-LICENSE"
 cp "$(go env GOROOT)/LICENSE" "$out/Go-LICENSE"
 if [[ -f "$(go env GOROOT)/PATENTS" ]]; then cp "$(go env GOROOT)/PATENTS" "$out/Go-PATENTS"; fi
 {

@@ -53,12 +53,49 @@ top-left stack and top-right gear. In the server list, select a server to use it
 connected, choosing another one moves the connection there. The selected server has two
 devices to share it and a bin to remove it; tap the check mark that replaces the bin to
 confirm. The list is saved, encrypted with a key from the credential store of the device.
-Settings control theme, motion and language. Hold the mouse over an icon to see its name.
+Settings control [protection](#protection), theme, motion and language. Hold the mouse over an icon to see its name.
 
 On a computer, closing the window keeps Tunvi in the menu bar (macOS) or the notification
 area (Windows, Linux). Its menu connects, disconnects and switches servers; **Quit Tunvi**
 ends the app. On Linux desktops without a tray, such as GNOME without the *AppIndicator*
 extension, closing the window quits.
+
+### Names and countries
+
+The name of a server is the text after `#` in its link. Tunvi shows the flag and the translated
+name of a country if the name is a country with an optional number:
+
+| Name | In the list |
+|---|---|
+| `#NL`, `#Netherlands` | Netherlands |
+| `#NL-2`, `#Netherlands%202` | Netherlands 2 |
+| `#Home` | Home, without a flag |
+
+A country is a two-letter ISO 3166 code or a name in any language of the app. Several servers of
+one country share a card, sorted by number. New servers get their country automatically; to choose
+the name yourself, use `tunvi install -name NL-2 <server>`. Opening the link of a known server
+again only renames it.
+
+## Protection
+
+The built-in VPN always carries all traffic: every app, UDP and DNS. Websites that ask the browser
+for its addresses with WebRTC therefore see the address of the server. IPv6 is blocked, because the server
+has none. The settings add:
+
+| Setting | What it does |
+|---|---|
+| **Kill switch** (on) | If the server or the network fails, nothing leaves the device until the VPN is back or you press the button to disconnect. Tunvi keeps trying to connect. Turn off the VPN to change it. |
+| **Connect when the app opens** | Uses the selected server. |
+| **Connect when the device starts** | On Android and iOS without opening the app; on a computer after you sign in, with Tunvi in the tray. |
+| **Always-on VPN in the system settings** (Android) | Android itself can start Tunvi and, since version 8, block connections without a VPN: tap the gear next to Tunvi. This also covers the moments before the VPN starts and after a crash, so it is the strongest protection. |
+
+Disconnecting yourself, or moving to another server, ends the protection of the old connection.
+A kill switch cannot help if someone else controls the device.
+
+> [!NOTE]
+> Xiaomi, Huawei, OPPO, vivo and others stop apps in the background and ignore their request to
+> start with the device. Allow **Autostart** for Tunvi in the system settings, and turn off battery
+> saving for it. Otherwise the VPN returns only when you open the app.
 
 ## Windows: the first connection
 

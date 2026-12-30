@@ -23,6 +23,8 @@ const (
 	Check
 	Healthy
 	Ready
+	Unhealthy  // The policy or its uplink is damaged; the guard still blocks. Kill switch only.
+	DialFailed // The server cannot be reached now. Kill switch only.
 )
 
 // ControlPeer is the sender of a Unix control packet.
@@ -34,9 +36,9 @@ const (
 )
 
 const (
-	controlVersion byte = 2
+	controlVersion byte = 3
 	// MaxControlPacket does not include ancillary data.
-	MaxControlPacket = 6
+	MaxControlPacket = 7
 	// EndpointPort is never supplied by the app.
 	EndpointPort = 443
 )
@@ -48,6 +50,9 @@ var errControlPacket = errors.New("invalid Linux VPN control packet")
 type ControlPacket struct {
 	Op       ControlOp
 	Endpoint netip.Addr
+	// KillSwitch on Start keeps the guard through failures until Stop, or until
+	// the app is gone.
+	KillSwitch bool
 }
 
 func wireShape(op ControlOp) (sender ControlPeer, size, fdCount int) {
@@ -57,10 +62,10 @@ func wireShape(op ControlOp) (sender ControlPeer, size, fdCount int) {
 	case Dial, Stop, Check:
 		return AppPeer, 2, 0
 	case TunReady:
-		return HelperPeer, MaxControlPacket, 1
+		return HelperPeer, MaxControlPacket - 1, 1
 	case StreamReady:
 		return HelperPeer, 2, 1
-	case Stopped, RejectedUnsupported, RejectedBusy, FailedClean, Healthy, Ready:
+	case Stopped, RejectedUnsupported, RejectedBusy, FailedClean, Healthy, Ready, Unhealthy, DialFailed:
 		return HelperPeer, 2, 0
 	default:
 		return 0, 0, 0
@@ -71,7 +76,7 @@ func wireShape(op ControlOp) (sender ControlPeer, size, fdCount int) {
 // fdCount descriptors via SCM_RIGHTS in that same record.
 func EncodeControlPacket(packet ControlPacket, sender ControlPeer) (data []byte, fdCount int, err error) {
 	peer, size, count := wireShape(packet.Op)
-	if size == 0 || sender != peer {
+	if size == 0 || sender != peer || packet.KillSwitch && packet.Op != Start {
 		return nil, 0, errControlPacket
 	}
 	data = []byte{controlVersion, byte(packet.Op)}
@@ -81,6 +86,12 @@ func EncodeControlPacket(packet ControlPacket, sender ControlPeer) (data []byte,
 		}
 		addr := packet.Endpoint.As4()
 		data = append(data, addr[:]...)
+		if packet.Op == Start {
+			data = append(data, 0)
+			if packet.KillSwitch {
+				data[len(data)-1] = 1
+			}
+		}
 	} else if packet.Endpoint != (netip.Addr{}) {
 		return nil, 0, errControlPacket
 	}
@@ -101,10 +112,11 @@ func DecodeControlPacket(data []byte, sender ControlPeer, fdCount int) (ControlP
 	}
 	packet := ControlPacket{Op: op}
 	if op == Start || op == TunReady {
-		packet.Endpoint = netip.AddrFrom4([4]byte(data[2:]))
-		if !validEndpoint(packet.Endpoint) {
+		packet.Endpoint = netip.AddrFrom4([4]byte(data[2:6]))
+		if !validEndpoint(packet.Endpoint) || op == Start && data[6] > 1 {
 			return ControlPacket{}, errControlPacket
 		}
+		packet.KillSwitch = op == Start && data[6] == 1
 	}
 	return packet, nil
 }

@@ -20,7 +20,7 @@ const (
 	// modification or other administrative rights for the client. CreateFile
 	// always asks for the attributes and for synchronization as well.
 	pipeClientAccess = win.FILE_READ_ATTRIBUTES | win.FILE_READ_DATA | win.FILE_WRITE_DATA | win.READ_CONTROL | win.SYNCHRONIZE
-	pipeName         = `\\.\pipe\TunviVPN.v2`
+	pipeName         = `\\.\pipe\TunviVPN.v3`
 	pipeTimeout      = 3 * time.Second
 )
 
@@ -97,7 +97,11 @@ func exchangeRPC(ctx context.Context, op byte, id attemptID, req vpn.Request) ([
 		request = append(request, id[:]...)
 	}
 	if op == opStart {
-		request = append(request, byte(req.Policy))
+		var flags byte
+		if req.KillSwitch {
+			flags |= flagKillSwitch
+		}
+		request = append(request, byte(req.Policy), flags)
 		request = append(request, req.Profile.Link()...)
 	}
 	defer clear(request)

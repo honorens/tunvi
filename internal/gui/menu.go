@@ -30,7 +30,7 @@ func (a *App) publishMenu() {
 	}
 	v, s := &a.vpn, a.vpnSnapshot()
 	m := Menu{
-		Status: a.tr(vpnStatus(s.State)), Connected: s.State == vpn.Connected,
+		Status: a.tr(a.vpnStatus(s.State)), Connected: s.State == vpn.Connected,
 		Open: a.tr("Open Tunvi"), Quit: a.tr("Quit Tunvi"),
 	}
 	switch {
@@ -45,8 +45,10 @@ func (a *App) publishMenu() {
 	case s.State != vpn.Disconnecting:
 		m.Toggle = a.tr("Disconnect")
 	}
-	for _, row := range v.servers {
-		m.Servers = append(m.Servers, MenuServer{ID: row.id, Name: row.profile.Label(), Selected: row == v.selected})
+	for _, group := range v.groups() {
+		for _, row := range group.rows {
+			m.Servers = append(m.Servers, MenuServer{ID: row.id, Name: a.serverLabel(row), Selected: row == v.selected})
+		}
 	}
 	if !reflect.DeepEqual(m, a.menu) {
 		a.menu = m
