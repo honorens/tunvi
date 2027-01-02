@@ -48,17 +48,15 @@ func needsStop(s vpn.Snapshot) bool {
 		return false
 	}
 	switch s.Code {
-	case vpn.CodeStatusUnavailable, vpn.CodeDisconnectFailed, vpn.CodeCleanupFailed, vpn.CodeTimeout:
+	case vpn.CodeStatusUnavailable, vpn.CodeDisconnectFailed, vpn.CodeCleanupFailed:
 		return true
 	default:
 		return false
 	}
 }
 
-func canSelect(s vpn.Snapshot) bool { return s.State == vpn.Idle || s.State == vpn.Failed }
-
-func (v *vpnView) canConnect(s vpn.Snapshot) bool {
-	return canSelect(s) && (!needsStop(s) || s.Code == vpn.CodeTimeout && v.command == vpn.CodeNotActive)
+func canConnect(s vpn.Snapshot) bool {
+	return (s.State == vpn.Idle || s.State == vpn.Failed) && !needsStop(s)
 }
 
 func (a *App) vpnSnapshot() vpn.Snapshot {
@@ -97,7 +95,7 @@ func (a *App) updateVPN(gtx layout.Context) {
 		if a.opts.VPN == nil || a.result == nil || !a.vpn.fromResult.Clicked(gtx) {
 			return
 		}
-		if !a.vpn.canConnect(a.vpnSnapshot()) || a.vpn.loading {
+		if !canConnect(a.vpnSnapshot()) || a.vpn.loading {
 			return
 		}
 		if !a.vpn.add(parsedProfile(a.result.Link), true) {
@@ -115,7 +113,7 @@ func (a *App) updateWelcome(gtx layout.Context) {
 	switch {
 	case session != nil && v.cancelConnect.Clicked(gtx), session != nil && v.stop.Clicked(gtx):
 		a.disconnect()
-	case !v.canConnect(s) || v.loading:
+	case !canConnect(s) || v.loading:
 	case session != nil && v.connect.Clicked(gtx):
 		a.connectSelected()
 	case a.existingServer.Clicked(gtx):
@@ -147,7 +145,7 @@ func (a *App) updateServers(gtx layout.Context) {
 			return
 		}
 	}
-	if v.remove.Clicked(gtx) && v.selected != nil && v.canConnect(a.vpnSnapshot()) {
+	if v.remove.Clicked(gtx) && v.selected != nil && canConnect(a.vpnSnapshot()) {
 		if v.removing(gtx.Now) {
 			v.removeArmed, v.problem = time.Time{}, ""
 			v.removeSelected()
@@ -167,7 +165,7 @@ func (a *App) settle() {
 	v, s := &a.vpn, a.vpnSnapshot()
 	if v.auto && v.loaded && a.opts.VPN != nil && s != (vpn.Snapshot{State: vpn.Failed, Code: vpn.CodeStatusUnavailable}) {
 		v.auto = false
-		if v.canConnect(s) {
+		if canConnect(s) {
 			a.connectSelected()
 			s = a.vpnSnapshot()
 		}
@@ -178,7 +176,7 @@ func (a *App) settle() {
 	switch {
 	case needsStop(s):
 		v.next = nil // the old tunnel may still be up
-	case v.canConnect(s):
+	case canConnect(s):
 		if v.next == v.selected {
 			a.connectSelected()
 		}

@@ -362,7 +362,7 @@ func (a *App) finish(res *deploy.Result) error {
 	a.qr = qr
 	a.result = res
 	if p := parsedProfile(res.Link); p.IsValid() {
-		a.vpn.add(p, a.vpn.canConnect(a.vpnSnapshot()))
+		a.vpn.add(p, canConnect(a.vpnSnapshot()))
 		a.saveServers()
 	}
 	// The secrets are not needed any more.

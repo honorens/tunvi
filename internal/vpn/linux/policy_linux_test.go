@@ -96,7 +96,7 @@ func TestStubConfigurationRefusesCompetingNSSOrNameserver(t *testing.T) {
 	}
 }
 
-func TestCanceledRelayExchangeClosesChannel(t *testing.T) {
+func TestCanceledDialKeepsChannelAndDiscardsItsAnswer(t *testing.T) {
 	app, helper := testControlPair(t)
 	p := helperPipe{channel: app, lock: make(chan struct{}, 1)}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -119,11 +119,52 @@ func TestCanceledRelayExchangeClosesChannel(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("canceled Dial did not unblock")
 	}
-	if _, _, err := helper.Receive(); !errors.Is(err, io.EOF) {
-		t.Fatalf("helper did not observe cancellation: %v", err)
+	// The helper answers late. Closing the channel instead would end the guard
+	// of the kill switch, and the next Dial must not get this stream.
+	answer := func() *net.UnixConn {
+		t.Helper()
+		stream, file, err := socketPair(unix.SOCK_STREAM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { stream.Close() })
+		defer file.Close()
+		if err := helper.Send(ControlPacket{Op: StreamReady}, file); err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		return stream
 	}
-	if _, err := p.dial(t.Context()); err == nil {
-		t.Fatal("canceled stream could have been reused")
+	type dialed struct {
+		conn net.Conn
+		err  error
+	}
+	next := make(chan dialed, 1)
+	go func() {
+		conn, err := p.dial(t.Context())
+		next <- dialed{conn, err}
+	}()
+	late := answer()
+	if got, _, err := helper.Receive(); err != nil || got.Op != Dial {
+		t.Fatalf("second Dial request = %+v, %v", got, err)
+	}
+	own := answer()
+	d := <-next
+	if d.err != nil {
+		t.Fatalf("the channel did not survive a canceled Dial: %v", d.err)
+	}
+	defer d.conn.Close()
+	if n, err := late.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("the late stream is still open: %d, %v", n, err)
+	}
+	if _, err := own.Write([]byte{'x'}); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 1)
+	if _, err := io.ReadFull(d.conn, b); err != nil || b[0] != 'x' {
+		t.Fatalf("the second Dial got another stream: %q, %v", b, err)
 	}
 }
 

@@ -226,14 +226,14 @@ func (a *App) useServer(row *serverRow) {
 	previous := v.selected
 	v.selected, v.problem = row, ""
 	a.saveServers()
-	if v.canConnect(s) {
+	if canConnect(s) {
 		v.command = vpn.CodeOK
 		return
 	}
 	if row == previous || a.opts.VPN == nil || needsStop(s) {
 		return
 	}
-	v.next = row
+	v.next, v.command = row, vpn.CodeOK
 	switch s.State {
 	case vpn.Connected, vpn.Reconnecting:
 		v.command = a.opts.VPN.Disconnect()
@@ -367,7 +367,7 @@ func (a *App) serverCard(gtx layout.Context, row *serverRow, connected, grouped 
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return a.iconButton(gtx, &v.share, a.tr("Connect another device"), "Connect another device", devicesGlyph)
 				}))
-				if v.canConnect(a.vpnSnapshot()) {
+				if canConnect(a.vpnSnapshot()) {
 					name, glyph := "Remove server", deleteGlyph
 					if v.removing(gtx.Now) {
 						name, glyph = "Tap again to remove", checkGlyph

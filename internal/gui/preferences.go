@@ -67,7 +67,7 @@ func readPreferences(path string) (preferences, error) {
 	if len(data) > maxPrefSize {
 		return defaults, errors.New("preferences file is too large")
 	}
-	p := defaults // for whatever an older version did not write
+	p := defaults // for settings that the file leaves out
 	if err := json.Unmarshal(data, &p); err != nil {
 		return defaults, err
 	}
@@ -147,7 +147,7 @@ func (a *App) updatePreferences(gtx layout.Context) {
 		}
 	}
 	// What an active tunnel already depends on only moves without one.
-	idle := a.vpn.canConnect(a.vpnSnapshot())
+	idle := canConnect(a.vpnSnapshot())
 	if idle && a.killSwitch.Update(gtx) {
 		p.KillSwitch, clicked = a.killSwitch.Value, true
 	}
@@ -216,7 +216,7 @@ func (a *App) preferencesScreen() []layout.Widget {
 }
 
 func (a *App) protectionRows() []layout.Widget {
-	idle := a.vpn.canConnect(a.vpnSnapshot())
+	idle := canConnect(a.vpnSnapshot())
 	option := func(state *widget.Bool, name, detail string, locked bool) layout.Widget {
 		if !locked {
 			return a.option(state, name, detail, detail != "")

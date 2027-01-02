@@ -9,6 +9,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Base64;
 
@@ -18,6 +19,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 public final class InviteActivationDeviceTest {
@@ -31,14 +34,23 @@ public final class InviteActivationDeviceTest {
         Context context = instrumentation.getTargetContext();
         assertEquals("Use the isolated preview", "io.github.honorens.tunvi.preview", context.getPackageName());
         String cold = PROFILE + "#invite-cold-fixture";
-        String warm = PROFILE + "#invite-warm-fixture";
+        String warm = PROFILE.replace("vpn.example.com", "two.example.com") + "#invite-warm-fixture";
         Intent launch = activation(context, cold);
         assertNotNull(launch.resolveActivity(context.getPackageManager()));
-        assertNotNull(instrumentation.startActivitySync(launch));
+        open(instrumentation, launch);
         assertSelected(cold, 1);
 
-        context.startActivity(activation(context, warm));
+        open(instrumentation, activation(context, warm));
         assertSelected(warm, 2);
+    }
+
+    /** Like another app would. Some systems do not let a test without a window start one. */
+    private static void open(Instrumentation instrumentation, Intent intent) throws IOException {
+        ParcelFileDescriptor output = instrumentation.getUiAutomation().executeShellCommand("am start -a " + intent.getAction()
+                + " -c " + Intent.CATEGORY_BROWSABLE + " -d " + intent.getDataString() + " " + intent.getPackage());
+        try (InputStream reader = new ParcelFileDescriptor.AutoCloseInputStream(output)) {
+            while (reader.read() != -1) {} // Android fails if nobody reads the output.
+        }
     }
 
     private static Intent activation(Context context, String profile) {
@@ -56,8 +68,8 @@ public final class InviteActivationDeviceTest {
             byte[] saved = AndroidHost.loadServers();
             if (saved != null && saved.length != 0) {
                 JSONObject vault = new JSONObject(new String(saved, StandardCharsets.UTF_8));
-                JSONArray links = vault.getJSONArray("Links");
-                int index = vault.getInt("Selected");
+                JSONArray links = vault.getJSONArray("links");
+                int index = vault.getInt("selected");
                 if (links.length() >= count && expected.equals(links.optString(index))) {
                     assertTrue("Import started the VPN", AndroidHost.query() >>> 8 == 0);
                     return;

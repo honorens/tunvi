@@ -28,6 +28,9 @@ import org.gioui.TunviActivity;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -379,7 +382,7 @@ public final class TunviVpnService extends VpnService {
             LinkProperties properties = connectivity.getLinkProperties(network);
             if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                     || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    || properties == null || !hasIPv4Default(properties)) continue;
+                    || properties == null || !carriesIPv4(properties)) continue;
             int score = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? 8 : 0;
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
                     || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) score += 4;
@@ -390,11 +393,16 @@ public final class TunviVpnService extends VpnService {
         return best;
     }
 
-    private static boolean hasIPv4Default(LinkProperties properties) {
+    private static boolean carriesIPv4(LinkProperties properties) {
         for (RouteInfo route : properties.getRoutes()) {
             if (route.isDefaultRoute() && route.getDestination().getAddress() instanceof Inet4Address) return true;
         }
-        return false;
+        return translatesIPv4(properties);
+    }
+
+    /** Many mobile networks have only IPv6. Android translates IPv4 on a stacked link that it does not list. */
+    private static boolean translatesIPv4(LinkProperties properties) {
+        return Build.VERSION.SDK_INT >= 30 && properties.getNat64Prefix() != null;
     }
 
     private void recover() {
@@ -619,8 +627,29 @@ public final class TunviVpnService extends VpnService {
             this.score = score;
         }
 
+        /** Whether IPv4 connections survive. IPv6 addresses, for example, change all the time. */
         boolean samePath(Underlying other) {
-            return network.equals(other.network) && properties.equals(other.properties);
+            return network.equals(other.network)
+                    && Objects.equals(properties.getInterfaceName(), other.properties.getInterfaceName())
+                    && addresses().equals(other.addresses()) && routes().equals(other.routes())
+                    && translatesIPv4(properties) == translatesIPv4(other.properties);
+        }
+
+        /** Without the lifetimes of a LinkAddress, which every renewal of a lease changes. */
+        private Set<InetAddress> addresses() {
+            Set<InetAddress> result = new HashSet<>();
+            for (LinkAddress address : properties.getLinkAddresses()) {
+                if (address.getAddress() instanceof Inet4Address) result.add(address.getAddress());
+            }
+            return result;
+        }
+
+        private Set<RouteInfo> routes() {
+            Set<RouteInfo> result = new HashSet<>();
+            for (RouteInfo route : properties.getRoutes()) {
+                if (route.getDestination().getAddress() instanceof Inet4Address) result.add(route);
+            }
+            return result;
         }
     }
 

@@ -230,8 +230,12 @@ func tunviAndroidProbe() C.int {
 	androidVPN.Lock()
 	r := androidVPN.run
 	androidVPN.Unlock()
-	if r != nil && r.probe(r.ctx) {
-		return 1
+	// One lost datagram is no reason to restart the tunnel. Both attempts fit
+	// into PROBE_TIMEOUT of the service.
+	for range 2 {
+		if r != nil && r.probe(r.ctx) {
+			return 1
+		}
 	}
 	return 0
 }

@@ -173,6 +173,21 @@ func interfaceDNS(luid uint64) (addrs []netip.Addr, err error) {
 	return addrs, err
 }
 
+// dhcpServer returns the server that leases the IPv4 address of an adapter, or
+// an invalid address if that one is fixed.
+func dhcpServer(luid uint64) (server netip.Addr, err error) {
+	err = eachAdapter(func(a *win.IpAdapterAddresses) bool {
+		if a.Luid != luid {
+			return true
+		}
+		if ip, ok := netip.AddrFromSlice(a.Dhcpv4Server.IP()); ok && ip.Unmap().Is4() {
+			server = ip.Unmap()
+		}
+		return false
+	})
+	return server, err
+}
+
 // eachAdapter calls f for the adapters of this computer until it returns false.
 func eachAdapter(f func(*win.IpAdapterAddresses) bool) error {
 	const flags = win.GAA_FLAG_SKIP_UNICAST | win.GAA_FLAG_SKIP_ANYCAST | win.GAA_FLAG_SKIP_MULTICAST |

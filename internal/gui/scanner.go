@@ -247,7 +247,7 @@ func (a *App) ImportProfile(p profile.Profile) {
 
 func (a *App) acceptImport(p profile.Profile) bool {
 	v := &a.vpn
-	if v.add(p, v.canConnect(a.vpnSnapshot())) {
+	if v.add(p, canConnect(a.vpnSnapshot())) {
 		v.command = vpn.CodeOK
 		a.saveServers()
 		a.show(screenWelcome)

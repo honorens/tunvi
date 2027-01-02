@@ -74,7 +74,9 @@ is retained; forwarding and off-tunnel traffic are blocked. The interface
 gets an IPv4 and IPv6 address and active-store split-default routes. IPv6
 enters the packet path but the engine discards it. More-specific physical
 routes are not rewritten; their direct traffic is blocked rather than
-permitted. There is no DHCP exception or LAN bypass.
+permitted. There is no LAN bypass. The only other exception is the DHCP client
+of the physical link (UDP from port 68 to 67): a tunnel would not survive the
+end of the address lease below it.
 
 The service sets only the new adapter’s IPv4 DNS, 1.1.1.1 inside the tunnel,
 and restricts ordinary port 53 traffic to it. The `invalid.`
@@ -118,5 +120,6 @@ verified enterprise DNS policy support.
 
 On Windows 10 22H2 amd64 with Wi-Fi, WSL and Defender, against a real server: installation and
 repair, connect (about 1.5 seconds), exit address, DNS, blocked local traffic, recovery under load,
-disconnect with a complete rollback, and a killed service process. Not yet tested on hardware: arm64,
+disconnect with a complete rollback, a killed service process, the kill switch, and the renewal of an
+address lease behind the firewall. Not yet tested on hardware: arm64,
 sleep and wake, a change of the network while connected, and IPv6 networks.

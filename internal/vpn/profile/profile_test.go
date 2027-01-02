@@ -44,7 +44,6 @@ func TestParseSetupLinks(t *testing.T) {
 	}{
 		{"tls and proxy", tlsLink, "tunvi-" + host, tls},
 		{"reality", realityLink, "tunvi-" + host, reality},
-		{"older release", strings.Replace(tlsLink, "#tunvi-", "#tunnelvision-", 1), "tunnelvision-" + host, tls},
 		{"independent names", distinctLink, "tunvi-" + host, distinctHosts},
 		{"encoded display name", strings.Replace(tlsLink, "#tunvi-"+host, "#D%C3%A9mo%20VPN", 1), "Démo VPN", tls},
 	}
@@ -146,13 +145,13 @@ func TestParseRejectsInvalidLinks(t *testing.T) {
 	}
 }
 
-func TestMaxLinkBytesAndLegacyLabel(t *testing.T) {
+func TestMaxLinkBytesAndLabel(t *testing.T) {
 	domain := strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + "." +
 		strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
-	link := strings.NewReplacer(host, domain, "#tunvi-", "#tunnelvision-").Replace(tlsLink)
+	link := strings.ReplaceAll(tlsLink, host, domain)
 	p, err := profile.Parse(strings.Repeat(" ", profile.MaxLinkBytes-len(link)) + link)
-	if err != nil || p.Link() != link || p.Host() != domain || p.Label() != "tunnelvision-"+domain {
-		t.Fatal("maximum-length legacy domain or raw input was rejected")
+	if err != nil || p.Link() != link || p.Host() != domain || p.Label() != "tunvi-"+domain {
+		t.Fatal("maximum-length domain or raw input was rejected")
 	}
 }
 

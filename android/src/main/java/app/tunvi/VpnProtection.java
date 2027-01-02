@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.VpnService;
 import android.os.Build;
 import android.provider.Settings;
 
@@ -53,6 +54,13 @@ final class VpnProtection {
 
     /** Starts the selected server without the app. */
     static void resume(Context context) {
+        try {
+            // Without the permission the service could not enter the foreground,
+            // which Android answers with a crash.
+            if (VpnService.prepare(context) != null) return;
+        } catch (RuntimeException ignored) {
+            return;
+        }
         Intent start = new Intent(context, TunviVpnService.class).setAction(TunviVpnService.RESUME);
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(start);

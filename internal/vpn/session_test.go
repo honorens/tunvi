@@ -304,6 +304,27 @@ func TestSessionStopErrorIsReconciledWithSystemStatus(t *testing.T) {
 	})
 }
 
+func TestSessionUnconfirmedStopIsNoStartupTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		driver := &testDriver{}
+		driver.set(Connected, CodeOK, true)
+		driver.disconnect = func(ctx context.Context) error {
+			if driver.stops.Load() == 1 {
+				<-ctx.Done() // the system does not answer
+				return ctx.Err()
+			}
+			driver.set(Idle, CodeOK, false)
+			return nil
+		}
+		s, updates := attach(t, driver)
+		awaitSnapshot(t, updates, Snapshot{State: Connected})
+		checkCode(t, s.Disconnect(), CodeOK)
+		awaitSnapshot(t, updates, Snapshot{Failed, CodeDisconnectFailed})
+		checkCode(t, s.Disconnect(), CodeOK)
+		awaitSnapshot(t, updates, Snapshot{State: Idle})
+	})
+}
+
 func TestSessionProbeFailureAndSafeCodes(t *testing.T) {
 	for _, tt := range []struct {
 		name string

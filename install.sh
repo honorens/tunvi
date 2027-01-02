@@ -238,7 +238,7 @@ name_link() {
   if [[ -z "$name" ]]; then
     ! installed || previous=$(<"$DIR/client/link.txt")
     name=${previous#*#}
-    if [[ "$name" =~ ^(tunvi-|tunnelvision-|$) ]]; then
+    if [[ "$name" =~ ^(tunvi-|$) ]]; then
       name=$(curl -qfsS --max-time 5 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null |
         sed -nE 's/^loc=([A-Z]{2})$/\1/p') || return 0
       [[ -n "$name" && "$name" != XX ]] || return 0

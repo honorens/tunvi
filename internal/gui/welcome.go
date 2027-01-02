@@ -101,7 +101,7 @@ func (a *App) primaryAction() action {
 		return action{dialDisconnecting, nil, nil, "Disconnecting"}
 	}
 	switch {
-	case !v.canConnect(s):
+	case !canConnect(s):
 		return action{dialStop, &v.stop, stopGlyph, "Stop VPN"}
 	case v.loading:
 		return action{dialLoading, nil, nil, "Loading servers…"}

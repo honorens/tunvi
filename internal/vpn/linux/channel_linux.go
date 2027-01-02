@@ -20,8 +20,8 @@ var errControlSocket = errors.New("invalid Linux VPN control socket")
 
 // ControlChannel owns a private Linux AF_UNIX/SOCK_SEQPACKET endpoint.
 // It enforces wire framing and direction, not the VPN session state machine.
-// Close the channel on any out-of-order message or unanswered request; never
-// reuse it after canceling a request. Only one exchange may be in flight.
+// Close the channel on any out-of-order message or unanswered request. Only one
+// exchange may be in flight, also when nobody waits for its answer any more.
 type ControlChannel struct {
 	conn  *net.UnixConn
 	raw   syscall.RawConn

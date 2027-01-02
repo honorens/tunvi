@@ -69,7 +69,7 @@ func TestProtectionSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p, err := readPreferences(path); err != nil || !p.KillSwitch || p.AutoConnect || p.Autostart {
-		t.Fatalf("an older file gives %+v, %v", p, err)
+		t.Fatalf("a partial file gives %+v, %v", p, err)
 	}
 	h.opts.PreferencesPath = path
 	applied := make(chan vpn.Protection, 4)

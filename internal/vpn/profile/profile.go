@@ -16,8 +16,7 @@ const (
 	// MaxLinkBytes bounds a raw import, including surrounding whitespace.
 	MaxLinkBytes = 4096
 
-	// Older setup.sh versions used the longer "tunnelvision-" label prefix.
-	maxLabelBytes      = 253 + len("tunnelvision-")
+	maxLabelBytes      = len("tunvi-") + 253 // the default name of setup.sh
 	serverPort         = 443
 	encryptionPrefix   = "mlkem768x25519plus.native.0rtt."
 	visionFlow         = "xtls-rprx-vision"

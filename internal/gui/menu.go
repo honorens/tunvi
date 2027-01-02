@@ -36,7 +36,7 @@ func (a *App) publishMenu() {
 	switch {
 	case a.opts.VPN == nil:
 		m.Status = "Tunvi"
-	case v.canConnect(s):
+	case canConnect(s):
 		if v.selected != nil {
 			m.Toggle = a.tr("Connect")
 		}
@@ -59,9 +59,9 @@ func (a *App) publishMenu() {
 // Toggle connects the selected server or disconnects, as Menu.Toggle says.
 func (a *App) Toggle() {
 	a.post(context.Background(), independentJob, func() {
-		switch v := &a.vpn; {
+		switch {
 		case a.opts.VPN == nil:
-		case v.canConnect(a.vpnSnapshot()):
+		case canConnect(a.vpnSnapshot()):
 			a.connectSelected()
 		default:
 			a.disconnect()
@@ -78,7 +78,7 @@ func (a *App) UseServer(id int) {
 				continue
 			}
 			a.useServer(row)
-			if a.opts.VPN != nil && a.vpn.canConnect(a.vpnSnapshot()) {
+			if a.opts.VPN != nil && canConnect(a.vpnSnapshot()) {
 				a.connectSelected()
 			}
 			return

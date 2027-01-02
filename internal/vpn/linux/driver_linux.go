@@ -270,9 +270,7 @@ func (d *desktopDriver) connect(run *desktopRun, request vpn.Request) (result vp
 			return false
 		}
 		// The helper also learns from this that the app still wants the guard.
-		check, cancel := context.WithTimeout(ctx, 6*time.Second)
-		defer cancel()
-		response, fd, err := pipe.exchange(check, ControlPacket{Op: Check})
+		response, fd, err := pipe.complete(ctx, 6*time.Second, ControlPacket{Op: Check})
 		if fd != nil {
 			fd.Close()
 		}
@@ -344,16 +342,66 @@ type helperPipe struct {
 	closed  atomic.Bool // the channel works no more, so the helper ends
 }
 
+// exchange gives up when ctx ends, even in the middle of a request. That closes
+// the channel, and the helper then removes the tunnel with its guard.
 func (p *helperPipe) exchange(ctx context.Context, request ControlPacket) (ControlPacket, *os.File, error) {
+	if err := p.turn(ctx); err != nil {
+		return ControlPacket{}, nil, err
+	}
+	defer func() { <-p.lock }()
+	return p.roundTrip(ctx, request)
+}
+
+// complete also returns when ctx ends, but lets a request that is under way
+// finish and discards its answer. Nobody else gets a turn before that. The
+// limit starts with the request itself, so that neither a queue behind an
+// unreachable server nor a canceled caller costs the channel.
+func (p *helperPipe) complete(ctx context.Context, limit time.Duration, request ControlPacket) (ControlPacket, *os.File, error) {
+	if err := p.turn(ctx); err != nil {
+		return ControlPacket{}, nil, err
+	}
+	type answer struct {
+		packet ControlPacket
+		file   *os.File
+		err    error
+	}
+	answers := make(chan answer)
+	go func() {
+		defer func() { <-p.lock }()
+		limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+		defer cancel()
+		packet, file, err := p.roundTrip(limited, request)
+		select {
+		case answers <- answer{packet, file, err}:
+		case <-ctx.Done():
+			if file != nil {
+				file.Close()
+			}
+		}
+	}()
 	select {
-	case p.lock <- struct{}{}:
+	case a := <-answers:
+		return a.packet, a.file, a.err
 	case <-ctx.Done():
 		return ControlPacket{}, nil, ctx.Err()
 	}
-	defer func() { <-p.lock }()
-	if err := ctx.Err(); err != nil {
-		return ControlPacket{}, nil, err
+}
+
+// turn waits until no other request is under way.
+func (p *helperPipe) turn(ctx context.Context) error {
+	select {
+	case p.lock <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
+	if err := ctx.Err(); err != nil {
+		<-p.lock
+		return err
+	}
+	return nil
+}
+
+func (p *helperPipe) roundTrip(ctx context.Context, request ControlPacket) (ControlPacket, *os.File, error) {
 	stop := context.AfterFunc(ctx, func() { p.channel.Close() })
 	defer stop()
 	deadline, _ := ctx.Deadline()
@@ -372,9 +420,7 @@ func (p *helperPipe) exchange(ctx context.Context, request ControlPacket) (Contr
 }
 
 func (p *helperPipe) dial(ctx context.Context) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 9*time.Second)
-	defer cancel()
-	packet, file, err := p.exchange(ctx, ControlPacket{Op: Dial})
+	packet, file, err := p.complete(ctx, 9*time.Second, ControlPacket{Op: Dial})
 	if err != nil {
 		return nil, err
 	}

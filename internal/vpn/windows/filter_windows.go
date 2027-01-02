@@ -227,13 +227,32 @@ func loopbackOnly() wfpCondition {
 	return c
 }
 
-// installFirewall holds all traffic in the tunnel. Keep it open until the
-// engine and the owned adapter have quiesced.
+// addressLease matches the DHCP client. Without it the network below a tunnel
+// loses its address when the lease ends, and the tunnel with it.
+func addressLease() []wfpCondition {
+	return []wfpCondition{
+		wfpScalar(protocolField, 1, win.IPPROTO_UDP), wfpScalar(localPort, 2, 68), wfpScalar(remotePort, 2, 67),
+	}
+}
+
+// installFirewall holds all traffic in the tunnel, except for the address lease
+// of the physical link. Keep it open until the engine and the owned adapter
+// have quiesced.
 func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, endpoint netip.AddrPort, dns netip.Addr) (win.Handle, error) {
 	var pin runtime.Pinner
 	pin.Pin(&tunLUID)
 	pin.Pin(&physical.luid)
 	defer pin.Unpin()
+	// The packet layer knows no ports, so there the lease is a matter of
+	// addresses. The layers above let only the DHCP client reach them.
+	leaseServers := []netip.Addr{netip.AddrFrom4([4]byte{255, 255, 255, 255})}
+	server, err := dhcpServer(physical.luid)
+	if err != nil {
+		return 0, err
+	}
+	if server.IsValid() {
+		leaseServers = append(leaseServers, server)
+	}
 	return openFirewall(func(add addRule, app, system wfpCondition) error {
 		loopback := loopbackOnly()
 		tunALE := wfpScalar(ifLUIDField, 4, uintptr(unsafe.Pointer(&tunLUID)))
@@ -252,7 +271,7 @@ func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, en
 		}
 		for _, layer := range []win.GUID{aleConnect4, aleAccept4, aleConnect6, aleAccept6} {
 			if layer == aleConnect4 || layer == aleAccept4 {
-				if err := add(layer, 15, true, auth...); err != nil {
+				if err := errors.Join(add(layer, 15, true, auth...), add(layer, 15, true, append(addressLease(), phyALE)...)); err != nil {
 					return err
 				}
 			}
@@ -270,11 +289,19 @@ func installFirewall(tunLUID uint64, tun4, tun6 uint32, physical linkBinding, en
 			if layer == outPacket6 || layer == outTransport6 {
 				tunIndex = tun6
 			} else {
-				condition := append([]wfpCondition{wfpScalar(ifIndexField, 3, uintptr(physical.index))}, ipPair...)
+				link := wfpScalar(ifIndexField, 3, uintptr(physical.index))
+				var err error
 				if layer == outTransport4 {
-					condition = append(condition[:1], transport...)
+					err = errors.Join(add(layer, 15, true, append([]wfpCondition{link}, transport...)...),
+						add(layer, 15, true, append(addressLease(), link)...))
+				} else {
+					err = add(layer, 15, true, append([]wfpCondition{link}, ipPair...)...)
+					for _, server := range leaseServers {
+						err = errors.Join(err, add(layer, 15, true, link,
+							wfpScalar(remoteIPField, 3, uintptr(binary.BigEndian.Uint32(server.AsSlice())))))
+					}
 				}
-				if err := add(layer, 15, true, condition...); err != nil {
+				if err != nil {
 					return err
 				}
 			}
@@ -309,9 +336,7 @@ func installLockdown(endpoint netip.AddrPort) (win.Handle, error) {
 			wfpScalar(remoteIPField, 3, uintptr(binary.BigEndian.Uint32(endpoint.Addr().AsSlice()))),
 			wfpScalar(protocolField, 1, win.IPPROTO_TCP), wfpScalar(remotePort, 2, uintptr(endpoint.Port())),
 		}
-		lease := []wfpCondition{
-			wfpScalar(protocolField, 1, win.IPPROTO_UDP), wfpScalar(localPort, 2, 68), wfpScalar(remotePort, 2, 67),
-		}
+		lease := addressLease()
 		for _, layer := range []win.GUID{aleConnect4, aleAccept4} {
 			if err := errors.Join(add(layer, 15, true, append(server[:len(server):len(server)], app, system)...),
 				add(layer, 15, true, lease...)); err != nil {

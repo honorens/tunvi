@@ -207,7 +207,7 @@ func (a *App) updateDigits(gtx layout.Context, p profile.Profile) {
 }
 
 // vpnBusy reports a tunnel that is up or changing.
-func (a *App) vpnBusy() bool { return !a.vpn.canConnect(a.vpnSnapshot()) }
+func (a *App) vpnBusy() bool { return !canConnect(a.vpnSnapshot()) }
 
 func (a *App) startCode(p profile.Profile) {
 	ctx, cancel := context.WithCancel(context.Background())

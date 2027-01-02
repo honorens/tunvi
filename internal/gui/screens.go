@@ -155,7 +155,7 @@ func (a *App) exportScreen(gtx layout.Context, installed bool) []layout.Widget {
 	if a.shareProfile().IsValid() {
 		rows = append(rows, a.shareRows(gtx, qr)...)
 	}
-	if installed && a.opts.VPN != nil && a.vpn.canConnect(a.vpnSnapshot()) && !a.vpn.loading {
+	if installed && a.opts.VPN != nil && canConnect(a.vpnSnapshot()) && !a.vpn.loading {
 		rows = append(rows, a.controls(control{click: &a.vpn.fromResult, name: "Connect on this device", glyph: powerGlyph, primary: true}))
 	}
 	if a.opts.VPN == nil {

@@ -516,10 +516,11 @@ func (s *Session) expire(now time.Time) bool {
 		s.rollback(CodeTimeout)
 	case i.rollback != CodeOK:
 		s.finish(CodeCleanupFailed, true)
-	case i.stopCode != CodeOK:
+	case i.stopCode != CodeOK && i.stopCode != CodeTimeout:
 		s.finish(i.stopCode, true)
 	default:
-		s.finish(CodeTimeout, true)
+		// CodeTimeout is left to a startup whose rollback was confirmed.
+		s.finish(CodeDisconnectFailed, true)
 	}
 	return true
 }

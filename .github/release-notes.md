@@ -22,6 +22,10 @@ app opens or the device starts, and supports the always-on VPN of Android. Serve
 such as `NL-2`, show its flag and are grouped. See
 [protection](https://github.com/honorens/tunvi/blob/main/docs/clients.md#protection).
 
+Fixed: on Windows a VPN no longer breaks when the address lease of the network ends, on Linux the kill switch
+holds while the server cannot be reached, and Android connects on mobile networks that have only IPv6 and
+reconnects less often.
+
 The server list is saved in encrypted storage. On computers Tunvi stays in the
 menu bar or notification area, where you can switch servers. It speaks 20 languages.
 

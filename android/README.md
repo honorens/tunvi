@@ -52,7 +52,8 @@ starting Gio's Go main function.
 The service installs unexcluded IPv4 and IPv6 default routes before the native
 engine runs. IPv6 packets are discarded by native code. DNS bootstrap uses only
 the selected non-VPN Android `Network`; all engine transport sockets are
-protected from the TUN and bound to that same network. The readiness/health
+protected from the TUN and bound to that same network. A network without IPv4 is
+usable as well if Android translates it (NAT64, known from Android 11 on). The readiness/health
 probe uses `bindProbeSocket` instead, binding to the current VPN with both
 Tunvi TUN addresses, routes, and DNS present. The native probe must correlate
 its DNS traffic with the tunnel FD, not merely receive a reply. The service

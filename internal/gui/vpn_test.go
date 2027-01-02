@@ -393,3 +393,22 @@ func (d guiVPNDriver) Connect(ctx context.Context, req vpn.Request) error {
 
 func (guiVPNDriver) Disconnect(context.Context) error { return nil }
 func (guiVPNDriver) Cancel(context.Context) error     { return nil }
+
+// The result of an earlier command says nothing about the move to a server.
+func TestServerChosenWhileDisconnectingIsNext(t *testing.T) {
+	h := newHarness(t, &fakeBackend{})
+	driver := &transitionDriver{actions: make(chan string, 4)}
+	driver.state.Store(uint32(vpn.Disconnecting))
+	h.opts.VPN = vpn.NewSession(driver, vpn.Options{PollInterval: 10 * time.Millisecond})
+	t.Cleanup(h.opts.VPN.Close)
+	h.until("the session did not see the system", func() bool { return h.vpnSnapshot().State == vpn.Disconnecting })
+	h.vpn.add(parsedProfile(sampleVPLink), true)
+	h.vpn.add(parsedProfile(secondLink), false)
+	h.vpn.command = vpn.CodeNotActive
+	h.useServer(h.vpn.servers[1])
+	driver.state.Store(uint32(vpn.Idle))
+	h.until("the chosen server was forgotten", func() bool { return len(driver.actions) > 0 })
+	if got := <-driver.actions; got != "connect" || *driver.host.Load() != "Second" {
+		t.Fatalf("driver got %q for %q", got, *driver.host.Load())
+	}
+}

@@ -16,7 +16,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
@@ -59,8 +58,6 @@ public final class AndroidHost {
     public static void attach(Activity host) {
         Activity previous = activity.get();
         if (previous != null && previous != host) detach(previous);
-        // Remove any photo left by an older release's external camera flow.
-        if (context == null) pruneLegacyCaptures(new File(host.getCacheDir(), "qr-capture"));
         context = host.getApplication();
         activity = new WeakReference<>(host);
     }
@@ -422,14 +419,6 @@ public final class AndroidHost {
             owner.finishActivity(request);
         } catch (RuntimeException ignored) {
             // The external Activity may already be gone.
-        }
-    }
-
-    private static void pruneLegacyCaptures(File dir) {
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        for (File file : files) {
-            if (file.getName().startsWith("capture-")) file.delete();
         }
     }
 

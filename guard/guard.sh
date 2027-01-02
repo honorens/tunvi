@@ -62,7 +62,8 @@ apply() { # list file
     echo "  }"
     echo "}"
   } > /tmp/ruleset.nft
-  nft -c -f /tmp/ruleset.nft && nft -f /tmp/ruleset.nft
+  # One transaction: a rejected ruleset leaves the current one in place.
+  nft -f /tmp/ruleset.nft || { log "nft rejected the rules from $1"; return 1; }
   log "blocking $count networks on ports $PORTS"
 }
 
